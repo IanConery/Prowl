@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import json
 import math
+import pytest
 
 from src.ingest.dossier import load_dossier
 from src.models.inverse_backtracker import InverseBacktrackModel, load_paired_found_wrecks
-from src.modules.data_loaders import REPO_ROOT
-from src.modules.icoads import load_icoads_shipboard_grid
-from src.modules.reanalysis import HistoricalForcingSnapshot, HistoricalReanalysisProvider
+from src.modules.data_loaders import REPO_ROOT, resolve_data_path
+from src.modules.icoads import DEFAULT_ICOADS_NPZ_PATH, load_icoads_shipboard_grid
+from src.modules.reanalysis import DEFAULT_REANALYSIS_CACHE_PATH, HistoricalForcingSnapshot, HistoricalReanalysisProvider
 
 
+@pytest.mark.skipif(
+    not resolve_data_path(DEFAULT_ICOADS_NPZ_PATH).exists(),
+    reason="Cached NOAA ICOADS 1800-1939 grid not downloaded",
+)
 def test_icoads_1800_1939_shipboard_grid_and_offline_reanalysis():
     """Cached 1800-1939 NOAA ICOADS shipboard logs resolve pre-1836 and pre-1940 wind & pressure offline."""
     grid = load_icoads_shipboard_grid()
@@ -58,14 +63,15 @@ def test_era5_wave_directional_swell_and_stokes_vectors():
     assert ust < -0.10
     assert abs(vst) < 1e-6
 
-    # Cached offline lookup for Marine Sulphur Queen (1963) & El Faro (2015) includes era5_wave
-    msq_dossier = load_dossier(REPO_ROOT / "cases/missing/marine_sulphur_queen_1963")
-    prov = HistoricalReanalysisProvider(allow_network=False)
-    msq = prov.get_forcing(msq_dossier.lkp.lat, msq_dossier.lkp.lon, msq_dossier.loss_date_iso)
-    assert msq is not None
-    assert "era5_wave" in msq.source
-    assert msq.wave_height_hs_m > 0.5
-    assert math.hypot(*msq.surface_stokes_vector_m_s) > 0.005
+    if resolve_data_path(DEFAULT_REANALYSIS_CACHE_PATH).exists():
+        # Cached offline lookup for Marine Sulphur Queen (1963) & El Faro (2015) includes era5_wave
+        msq_dossier = load_dossier(REPO_ROOT / "cases/missing/marine_sulphur_queen_1963")
+        prov = HistoricalReanalysisProvider(allow_network=False)
+        msq = prov.get_forcing(msq_dossier.lkp.lat, msq_dossier.lkp.lon, msq_dossier.loss_date_iso)
+        assert msq is not None
+        assert "era5_wave" in msq.source
+        assert msq.wave_height_hs_m > 0.5
+        assert math.hypot(*msq.surface_stokes_vector_m_s) > 0.005
 
 
 def test_uboat_and_boem_deepwater_rov_catalogs_and_calibration():

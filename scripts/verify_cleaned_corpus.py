@@ -151,17 +151,24 @@ def validate_record(rec: Dict[str, Any], idx: int) -> List[str]:
             errors.append(f"Row {idx} ({title}): matches suspect non-casualty title pattern {pat.pattern!r}")
             break
 
-    # Cross-check cached article file if present
+    # Cross-check cached article file if present inside data/raw/articles
     local_path = rec.get("local_path")
-    if local_path and Path(local_path).exists():
-        try:
-            article = json.loads(Path(local_path).read_text(encoding="utf-8"))
-            raw_head = (article.get("full_text") or "")[:5000].lower()
-            has_ship_ib = any(ib in raw_head for ib in ("{{infobox ship", "{{infobox shipwreck", "{{infobox watercraft"))
-            if not has_ship_ib and any(ib in raw_head for ib in NON_MARITIME_INFOBOXES):
-                errors.append(f"Row {idx} ({title}): source article has non-maritime infobox")
-        except Exception as exc:
-            errors.append(f"Row {idx} ({title}): could not read local_path {local_path}: {exc}")
+    if local_path:
+        repo_root = Path(__file__).resolve().parents[1]
+        allowed_articles = (repo_root / "data" / "raw" / "articles").resolve()
+        cand_p = Path(local_path)
+        resolved = cand_p.resolve() if cand_p.is_absolute() else (repo_root / cand_p).resolve()
+        if resolved.is_relative_to(allowed_articles) and resolved.is_file():
+            try:
+                article = json.loads(resolved.read_text(encoding="utf-8"))
+                raw_head = (article.get("full_text") or "")[:5000].lower()
+                has_ship_ib = any(
+                    ib in raw_head for ib in ("{{infobox ship", "{{infobox shipwreck", "{{infobox watercraft")
+                )
+                if not has_ship_ib and any(ib in raw_head for ib in NON_MARITIME_INFOBOXES):
+                    errors.append(f"Row {idx} ({title}): source article has non-maritime infobox")
+            except Exception as exc:
+                errors.append(f"Row {idx} ({title}): could not read local_path: {type(exc).__name__}")
 
     return errors
 

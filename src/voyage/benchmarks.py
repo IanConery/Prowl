@@ -68,8 +68,8 @@ BLINDED_VOYAGE_BENCHMARKS: Dict[str, VoyageSpec] = {
             "bound for New York with 30,000 lb of California gold. LKP withheld; engine tests "
             "blind Gulf Stream routing and 1857 IBTrACS hurricane intercept."
         ),
-        ground_truth_lat=31.5806,
-        ground_truth_lon=-77.0306,
+        ground_truth_lat=31.5833,
+        ground_truth_lon=-77.0500,
     ),
     "ss_valbanera_1919": VoyageSpec(
         case_id="ss_valbanera_1919",
@@ -93,8 +93,8 @@ BLINDED_VOYAGE_BENCHMARKS: Dict[str, VoyageSpec] = {
             "via Havana bound for New Orleans. LKP withheld; engine tests blind intercept with "
             "the Category 4 1919 Florida Keys Hurricane."
         ),
-        ground_truth_lat=24.5442,
-        ground_truth_lon=-82.4875,
+        ground_truth_lat=24.5737,
+        ground_truth_lon=-82.4939,
     ),
     "el_cazador_1784": VoyageSpec(
         case_id="el_cazador_1784",
@@ -117,8 +117,8 @@ BLINDED_VOYAGE_BENCHMARKS: Dict[str, VoyageSpec] = {
             "departed Veracruz Jan 11, 1784 for New Orleans and vanished without a trace until 1993. "
             "Zero weather records exist; relies solely on sailing polars, currents, and Gulf hazards."
         ),
-        ground_truth_lat=28.5667,
-        ground_truth_lon=-89.8833,
+        ground_truth_lat=28.7200,
+        ground_truth_lon=-89.8000,
     ),
     "atocha_1622": VoyageSpec(
         case_id="atocha_1622",
@@ -162,8 +162,8 @@ BLINDED_VOYAGE_BENCHMARKS: Dict[str, VoyageSpec] = {
             "Blinded pre-1836 treasure-fleet test: 1715 Plate Fleet departed Havana July 24, 1715 "
             "bound for Spain. LKP withheld; tests Gulf Stream corridor and Florida coastal reef traps."
         ),
-        ground_truth_lat=27.4981,
-        ground_truth_lon=-80.3017,
+        ground_truth_lat=27.4933,
+        ground_truth_lon=-80.2967,
     ),
 }
 

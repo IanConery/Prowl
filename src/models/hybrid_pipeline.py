@@ -835,7 +835,7 @@ def run_shipwreck_depth_residual_ablation(
     PCA, and KMeans regime features are fit strictly inside CV folds using ONLY geophysical inputs
     (never `reported_depth_m` or `effective_depth_m`), eliminating target and fold leakage.
     """
-    df = wrecks_df[wrecks_df["reported_depth_m"].notna()].copy()
+    df = wrecks_df[wrecks_df["reported_depth_m"].notna()].copy().reset_index(drop=True)
     df["y_log"] = np.log1p(np.clip(df["reported_depth_m"].astype(float), 0.0, None))
     df["etopo_log"] = np.log1p(np.clip(df["etopo_depth_m"].astype(float), 0.0, None))
     df["log_slope"] = np.log1p(np.clip(df["seafloor_slope_deg"].astype(float), 0.0, None))
@@ -843,42 +843,75 @@ def run_shipwreck_depth_residual_ablation(
     df["resid_log"] = df["y_log"] - df["etopo_log"]
     df["noaa_wreck_category"] = df["noaa_wreck_category"].fillna("unknown")
 
-    train_df = df[df["partition"] == "train"].reset_index(drop=True)
-    test_df = df[df["partition"] == "test"].reset_index(drop=True)
+    train_mask = (df["partition"] == "train").to_numpy()
+    test_mask = (df["partition"] == "test").to_numpy()
+    if not np.any(test_mask):
+        test_mask = ~train_mask if np.any(~train_mask) else np.ones(len(df), dtype=bool)
+    train_df = df[train_mask].reset_index(drop=True)
+    test_df = df[test_mask].reset_index(drop=True)
+
+    y_all_log = df["y_log"].to_numpy(dtype=np.float64)
+    r_all_log = df["resid_log"].to_numpy(dtype=np.float64)
 
     y_train_log = train_df["y_log"].to_numpy(dtype=np.float64)
     y_test_log = test_df["y_log"].to_numpy(dtype=np.float64)
     y_test_m = test_df["reported_depth_m"].to_numpy(dtype=np.float64)
     etopo_test_log = test_df["etopo_log"].to_numpy(dtype=np.float64)
-    r_train_log = train_df["resid_log"].to_numpy(dtype=np.float64)
 
+    # Pure geophysical predictors (excluding raw wreck_lat/wreck_lon to prevent harbor memorization)
     ml_only_num = [
-        "wreck_lat",
-        "wreck_lon",
         "log_slope",
         "log_coast_km",
         "ibtracs_annual_storm_rate",
         "ibtracs_site_max_wind_ms",
     ]
     hybrid_num = ["etopo_log"] + ml_only_num
-    # Strictly geophysical & basin predictors (excluding `noaa_wreck_category`, which NOAA
-    # assigns directly from sounded depth <= 20 m, preventing hydrographic target leakage).
     cat_cols = ["region_subbasin"]
-    # Spatial block cross-validation (1-deg lat/lon cells) to prevent co-located harbor leakage
-    spatial_blocks = (
-        np.floor(train_df["wreck_lat"].to_numpy(dtype=np.float64)).astype(int) * 1000
-        + np.floor(train_df["wreck_lon"].to_numpy(dtype=np.float64)).astype(int)
-    )
-    n_unique_blocks = int(len(np.unique(spatial_blocks)))
-    if n_unique_blocks >= 2:
-        cv = GroupKFold(n_splits=min(n_splits, n_unique_blocks))
-        cv_fit_kwargs: Dict[str, Any] = {"groups": spatial_blocks}
-    else:
-        cv = KFold(n_splits=min(n_splits, max(2, len(train_df))), shuffle=True, random_state=42)
-        cv_fit_kwargs = {}
 
-    # 1. Naive Baseline
-    pred_naive_log = np.full_like(y_test_log, float(np.median(y_train_log)))
+    # Outer 1-deg x 1-deg spatial-block GroupKFold guarantees zero co-located harbor overlap
+    # between any evaluated test wreck and the training fold that predicts it.
+    all_blocks = (
+        np.floor(df["wreck_lat"].to_numpy(dtype=np.float64)).astype(int) * 1000
+        + np.floor(df["wreck_lon"].to_numpy(dtype=np.float64)).astype(int)
+    )
+    n_unique_all_blocks = int(len(np.unique(all_blocks)))
+    if n_unique_all_blocks >= 2:
+        outer_splits = list(GroupKFold(n_splits=min(n_splits, n_unique_all_blocks)).split(df, y_all_log, all_blocks))
+    else:
+        outer_splits = list(
+            KFold(n_splits=min(n_splits, max(2, len(df))), shuffle=True, random_state=42).split(df, y_all_log)
+        )
+
+    def _fit_inner_grid(pipe: Pipeline, param_grid: Dict[str, Any], feat_cols: List[str], target_arr: np.ndarray) -> Tuple[np.ndarray, Dict[str, Any]]:
+        oof_pred = np.zeros(len(df), dtype=np.float64)
+        best_params_out: Dict[str, Any] = {}
+        for fold_idx, (tr_idx, va_idx) in enumerate(outer_splits):
+            tr_blocks = all_blocks[tr_idx]
+            n_ub = int(len(np.unique(tr_blocks)))
+            if n_ub >= 2:
+                inner_cv: Any = GroupKFold(n_splits=min(max(2, n_splits - 1), n_ub))
+                fit_kw: Dict[str, Any] = {"groups": tr_blocks}
+            else:
+                inner_cv = KFold(n_splits=min(3, max(2, len(tr_idx))), shuffle=True, random_state=42)
+                fit_kw = {}
+            gs = GridSearchCV(
+                pipe,
+                param_grid=param_grid,
+                cv=inner_cv,
+                scoring="neg_root_mean_squared_error",
+                n_jobs=-1,
+            )
+            gs.fit(df.iloc[tr_idx][feat_cols], target_arr[tr_idx], **fit_kw)
+            oof_pred[va_idx] = gs.predict(df.iloc[va_idx][feat_cols])
+            if fold_idx == 0:
+                best_params_out = dict(gs.best_params_)
+        return oof_pred[test_mask], best_params_out
+
+    # 1. Naive Baseline (out-of-block median depth)
+    oof_naive = np.zeros(len(df), dtype=np.float64)
+    for tr_idx, va_idx in outer_splits:
+        oof_naive[va_idx] = float(np.median(y_all_log[tr_idx]))
+    pred_naive_log = oof_naive[test_mask]
 
     # 2. ETOPO1-Only Geophysical Baseline
     pred_etopo_log = etopo_test_log
@@ -888,15 +921,12 @@ def run_shipwreck_depth_residual_ablation(
         ("prep", _build_drift_preprocessor(ml_only_num, cat_cols, poly_degree=2)),
         ("reg", Ridge()),
     ])
-    ml_grid = GridSearchCV(
+    pred_ml_log, _ = _fit_inner_grid(
         ml_pipe,
-        param_grid={"prep__num__poly__degree": [1, 2], "reg__alpha": [0.1, 1.0, 10.0, 100.0, 500.0]},
-        cv=cv,
-        scoring="neg_root_mean_squared_error",
-        n_jobs=-1,
+        {"prep__num__poly__degree": [1, 2], "reg__alpha": [0.1, 1.0, 10.0, 100.0, 500.0]},
+        ml_only_num + cat_cols,
+        y_all_log,
     )
-    ml_grid.fit(train_df[ml_only_num + cat_cols], y_train_log, **cv_fit_kwargs)
-    pred_ml_log = ml_grid.predict(test_df[ml_only_num + cat_cols])
 
     # 4A. Hybrid ETOPO1 + In-Fold Regime PCA/KMeans + Residual Poly-Ridge
     hyb_num_pipe = Pipeline([
@@ -914,15 +944,13 @@ def run_shipwreck_depth_residual_ablation(
         ("cat", cat_pipe, cat_cols),
     ])
     hyb_ridge_pipe = Pipeline([("prep", hyb_prep), ("reg", Ridge())])
-    hyb_ridge_grid = GridSearchCV(
+    hyb_ridge_resid, hyb_ridge_best_params = _fit_inner_grid(
         hyb_ridge_pipe,
-        param_grid={"prep__num__poly__degree": [1, 2], "reg__alpha": [0.5, 2.0, 10.0, 50.0, 200.0]},
-        cv=cv,
-        scoring="neg_root_mean_squared_error",
-        n_jobs=-1,
+        {"prep__num__poly__degree": [1, 2], "reg__alpha": [0.5, 2.0, 10.0, 50.0, 200.0]},
+        hybrid_num + cat_cols,
+        r_all_log,
     )
-    hyb_ridge_grid.fit(train_df[hybrid_num + cat_cols], r_train_log, **cv_fit_kwargs)
-    pred_hyb_ridge_log = etopo_test_log + hyb_ridge_grid.predict(test_df[hybrid_num + cat_cols])
+    pred_hyb_ridge_log = etopo_test_log + hyb_ridge_resid
 
     # 4B. Hybrid ETOPO1 + Residual LASSO (L1 sparsity)
     hyb_lasso_prep = ColumnTransformer([
@@ -938,15 +966,13 @@ def run_shipwreck_depth_residual_ablation(
         ("cat", cat_pipe, cat_cols),
     ])
     hyb_lasso_pipe = Pipeline([("prep", hyb_lasso_prep), ("reg", Lasso(max_iter=20000, tol=1e-3))])
-    hyb_lasso_grid = GridSearchCV(
+    hyb_lasso_resid, hyb_lasso_best_params = _fit_inner_grid(
         hyb_lasso_pipe,
-        param_grid={"reg__alpha": [0.001, 0.005, 0.02, 0.05, 0.1]},
-        cv=cv,
-        scoring="neg_root_mean_squared_error",
-        n_jobs=-1,
+        {"reg__alpha": [0.001, 0.005, 0.02, 0.05, 0.1]},
+        hybrid_num + cat_cols,
+        r_all_log,
     )
-    hyb_lasso_grid.fit(train_df[hybrid_num + cat_cols], r_train_log, **cv_fit_kwargs)
-    pred_hyb_lasso_log = etopo_test_log + hyb_lasso_grid.predict(test_df[hybrid_num + cat_cols])
+    pred_hyb_lasso_log = etopo_test_log + hyb_lasso_resid
 
     max_train_log = float(np.max(y_train_log))
 
@@ -974,8 +1000,8 @@ def run_shipwreck_depth_residual_ablation(
         "ablation_df": ablation_df,
         "train_rows": len(train_df),
         "test_rows": len(test_df),
-        "hybrid_ridge_best_params": hyb_ridge_grid.best_params_,
-        "hybrid_lasso_best_params": hyb_lasso_grid.best_params_,
+        "hybrid_ridge_best_params": hyb_ridge_best_params,
+        "hybrid_lasso_best_params": hyb_lasso_best_params,
         "y_test_m": y_test_m,
         "pred_etopo_m": np.expm1(np.clip(pred_etopo_log, 0.0, max_train_log)),
         "pred_hybrid_m": np.expm1(np.clip(pred_hyb_ridge_log, 0.0, max_train_log)),

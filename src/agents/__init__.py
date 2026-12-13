@@ -1,39 +1,59 @@
-"""Archival intelligence, structured extraction, Kev/Jev quality evaluation, and epistemic priors."""
+"""Backward-compatible re-export shim forwarding to `src.ingest`."""
 
-from src.agents.epistemic import (
-    calibrate_epistemic_prior,
-    derive_prior_from_text,
-)
-from src.agents.judge import (
-    evaluate_extraction_quality,
-    heuristic_judge_evaluation,
-    query_systemone_endpoint,
-)
-from src.agents.parser import (
-    extract_vessel_record,
-    heuristic_text_parser,
-    query_llm_host,
-)
-from src.agents.schemas import (
+from src.ingest import (
+    METERS_PER_NAUTICAL_MILE,
+    TIER_CALIBRATION_TABLE,
+    ArchivalStormSpec,
+    DownstreamEvidenceSpec,
+    EnvironmentSpec,
     EpistemicPrior,
     JudgeEvaluationRecord,
+    LKPSpec,
+    VesselDimensionsSpec,
     VesselExtractionRecord,
+    WreckCaseDossier,
+    calibrate_epistemic_prior,
+    derive_prior_from_text,
+    draft_dossier_from_name,
+    draft_dossier_from_text,
+    draft_dossier_from_url,
+    evaluate_extraction_quality,
+    extract_coords_from_text,
+    extract_vessel_record,
+    heuristic_judge_evaluation,
+    heuristic_text_parser,
+    load_dossier,
+    query_llm_host,
+    query_systemone_endpoint,
+    save_dossier,
+    strip_llm_json,
 )
 
 __all__ = [
-    # Schemas
-    "VesselExtractionRecord",
+    "ArchivalStormSpec",
+    "DownstreamEvidenceSpec",
+    "EnvironmentSpec",
     "EpistemicPrior",
     "JudgeEvaluationRecord",
-    # Extraction
-    "extract_vessel_record",
-    "heuristic_text_parser",
-    "query_llm_host",
-    # Quality Judge
-    "evaluate_extraction_quality",
-    "heuristic_judge_evaluation",
-    "query_systemone_endpoint",
-    # Epistemic Priors
+    "LKPSpec",
+    "METERS_PER_NAUTICAL_MILE",
+    "TIER_CALIBRATION_TABLE",
+    "VesselDimensionsSpec",
+    "VesselExtractionRecord",
+    "WreckCaseDossier",
     "calibrate_epistemic_prior",
     "derive_prior_from_text",
+    "draft_dossier_from_name",
+    "draft_dossier_from_text",
+    "draft_dossier_from_url",
+    "evaluate_extraction_quality",
+    "extract_coords_from_text",
+    "extract_vessel_record",
+    "heuristic_judge_evaluation",
+    "heuristic_text_parser",
+    "load_dossier",
+    "query_llm_host",
+    "query_systemone_endpoint",
+    "save_dossier",
+    "strip_llm_json",
 ]

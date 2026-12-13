@@ -35,7 +35,7 @@ lkp:
   drift_duration_hours: 6.5
   initial_damage_fraction: 0.0
 environment:
-  u10_wind_m_s: 2.0
+  u10_wind_m_s: 0.0
   v10_wind_m_s: 8.0
   u_ocean_current_m_s: 0.20
   v_ocean_current_m_s: 0.15

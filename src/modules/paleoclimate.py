@@ -148,11 +148,19 @@ def paleo_western_boundary_current_scale(
     """
     if not enable_paleoclimate or year is None or year >= 1890:
         return 1.0
-    # Smoothly localized to Florida Straits -> Blake Plateau Gulf Stream corridor
-    if not (22.5 <= lat <= 35.0 and -84.0 <= lon <= -73.0):
+    # Smoothly localized to Florida Straits -> Blake Plateau Gulf Stream corridor with a 1.5 deg cosine collar
+    collar_deg = 1.5
+    if not (22.5 - collar_deg <= lat <= 35.0 + collar_deg and -84.0 - collar_deg <= lon <= -73.0 + collar_deg):
         return 1.0
+    out_lat = max(0.0, 22.5 - float(lat), float(lat) - 35.0)
+    out_lon = max(0.0, -84.0 - float(lon), float(lon) - (-73.0))
+    out_dist = math.hypot(out_lat, out_lon)
+    if out_dist >= collar_deg:
+        return 1.0
+    w_box = 1.0 if out_dist <= 0.0 else 0.5 * (1.0 + math.cos(math.pi * (out_dist / collar_deg)))
     lia_base = 0.93 if year <= 1760 else 0.93 + 0.07 * ((float(year) - 1760.0) / 130.0)
-    return round(min(1.0, max(0.90, lia_base)), 4)
+    lia_clamped = min(1.0, max(0.90, lia_base))
+    return round(1.0 - w_box * (1.0 - lia_clamped), 4)
 
 
 def calibration_fix_precision_weight(year: int, anchor_type: str) -> float:

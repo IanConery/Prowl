@@ -1,6 +1,7 @@
 """Continuous Physics-Informed Neural ODE (PINN-ODE) for reverse trajectory reconstruction."""
 
 from typing import Any, Callable, Dict, List, Optional, Tuple
+import math
 import torch
 import torch.nn as nn
 
@@ -22,7 +23,10 @@ class ReverseDriftVectorField(nn.Module):
         hidden_dim: int = 64,
         max_speed_ms: float = 3.087,
         downwind_leeway_slope: float = 0.032,
+        downwind_leeway_offset: float = 0.0,
         crosswind_leeway_slope: float = 0.004,
+        crosswind_leeway_offset: float = 0.0,
+        crosswind_divergence_deg: float = 0.0,
     ) -> None:
         """Initialize the reverse vector field module.
 
@@ -32,14 +36,20 @@ class ReverseDriftVectorField(nn.Module):
             hidden_dim: Number of hidden units in MLP layers.
             max_speed_ms: Vessel physical speed limit in m/s (default: ~6.0 knots = 3.087 m/s).
             downwind_leeway_slope: Vessel downwind leeway coefficient (fraction of 10 m wind).
+            downwind_leeway_offset: Additive downwind leeway speed offset in m/s.
             crosswind_leeway_slope: Vessel mean crosswind leeway coefficient.
+            crosswind_leeway_offset: Additive crosswind leeway speed offset in m/s.
+            crosswind_divergence_deg: Crosswind leeway divergence angle in degrees.
         """
         super().__init__()
         self.state_dim = state_dim
         self.env_dim = env_dim
         self.max_speed_ms = max_speed_ms
         self.downwind_leeway_slope = downwind_leeway_slope
+        self.downwind_leeway_offset = downwind_leeway_offset
         self.crosswind_leeway_slope = crosswind_leeway_slope
+        self.crosswind_leeway_offset = crosswind_leeway_offset
+        self.crosswind_tan_div = math.tan(math.radians(crosswind_divergence_deg))
         # Characteristic spatial (10 km) and temporal (1 hr) scales to avoid Tanh saturation
         self.spatial_scale_m = 10000.0
         self.time_scale_s = 3600.0
@@ -71,8 +81,17 @@ class ReverseDriftVectorField(nn.Module):
         if u_env.shape[-1] >= 2:
             u_w = u_env[:, 0:1]
             v_w = u_env[:, 1:2]
-            u_leeway = self.downwind_leeway_slope * u_w + self.crosswind_leeway_slope * v_w
-            v_leeway = self.downwind_leeway_slope * v_w - self.crosswind_leeway_slope * u_w
+            w_spd = torch.sqrt(u_w * u_w + v_w * v_w + 1e-12)
+            active_w = (w_spd > 1e-4).to(u_env.dtype)
+            ux = (u_w / w_spd) * active_w
+            uy = (v_w / w_spd) * active_w
+            dwl_spd = (self.downwind_leeway_slope * w_spd + self.downwind_leeway_offset) * active_w
+            if self.crosswind_leeway_slope > 0.0:
+                cwl_spd = (self.crosswind_leeway_slope * w_spd + self.crosswind_leeway_offset) * active_w
+            else:
+                cwl_spd = dwl_spd * self.crosswind_tan_div
+            u_leeway = dwl_spd * ux + cwl_spd * uy
+            v_leeway = dwl_spd * uy - cwl_spd * ux
             v_leeway_vec = torch.cat([u_leeway, v_leeway], dim=-1)
         else:
             v_leeway_vec = torch.zeros_like(ref_x)
@@ -211,18 +230,16 @@ class PhysicsInformedNeuralODE(nn.Module):
         self.lambda_ns = lambda_ns
         self.lambda_speed = lambda_speed
 
-        cwl_slope = (
-            profile.crosswind_leeway_slope
-            if profile.crosswind_leeway_slope > 0.0
-            else profile.downwind_leeway_slope * 0.12
-        )
         self.vector_field = ReverseDriftVectorField(
             state_dim=2,
             env_dim=6,
             hidden_dim=hidden_dim,
             max_speed_ms=self.max_speed_ms,
             downwind_leeway_slope=profile.downwind_leeway_slope,
-            crosswind_leeway_slope=cwl_slope,
+            downwind_leeway_offset=profile.downwind_leeway_offset,
+            crosswind_leeway_slope=profile.crosswind_leeway_slope,
+            crosswind_leeway_offset=profile.crosswind_leeway_offset,
+            crosswind_divergence_deg=profile.crosswind_divergence_deg,
         )
         self.solver = ContinuousODESolver()
 

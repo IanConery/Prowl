@@ -140,9 +140,31 @@ ARCHETYPE_MODERN_UNMASTED = VesselProfile(
     rig_solidity=0.25,
 )
 
-# -------------------------------------------------------------------------
-# Calibrated Specific Historical Ship Presets
-# -------------------------------------------------------------------------
+ARCHETYPE_COASTAL_POWERED = VesselProfile(
+    class_name="archetype_coastal_powered",
+    is_modern=True,
+    hull_material="steel",
+    mast_count=0,
+    rig_type=RigType.UNMASTED_POWER,
+    macro_archetype=MacroArchetype.MODERN_UNMASTED,
+    draft_meters=3.6,
+    freeboard_meters=2.4,
+    downwind_leeway_slope=0.025,
+    downwind_leeway_offset=0.0,
+    crosswind_divergence_deg=11.0,
+    crosswind_leeway_slope=0.0055,
+    crosswind_leeway_offset=0.0,
+    jibe_probability_per_hour=0.02,
+    ballast_ratio=0.16,
+    terminal_descent_rate_m_s=2.60,
+    glide_ratio=0.75,
+    structural_fatigue_rate=0.55,
+    length_m=58.0,
+    beam_m=9.8,
+    displacement_tonnes=800.0,
+    superstructure_or_rig_height_m=6.5,
+    rig_solidity=0.30,
+)
 
 SPANISH_GALLEON_1620 = VesselProfile(
     class_name="spanish_galleon",
@@ -287,6 +309,7 @@ PRESETS: Dict[str, VesselProfile] = {
     "archetype_2_mast_square": ARCHETYPE_2_MAST_SQUARE,
     "archetype_3_mast_square": ARCHETYPE_3_MAST_SQUARE,
     "archetype_modern_unmasted": ARCHETYPE_MODERN_UNMASTED,
+    "archetype_coastal_powered": ARCHETYPE_COASTAL_POWERED,
 }
 
 
@@ -325,9 +348,14 @@ def profile_from_masts_and_rig(
         rig_type = RigType(rig_type.lower())
 
     if is_modern or mast_count == 0 or rig_type == RigType.UNMASTED_POWER:
-        base = ARCHETYPE_MODERN_UNMASTED
-        derived_name = class_name or "modern_unmasted"
-        ref_tonnage = 35000.0
+        if tonnage is not None and 0.0 < tonnage < 3000.0:
+            base = ARCHETYPE_COASTAL_POWERED
+            derived_name = class_name or "coastal_powered"
+            ref_tonnage = 800.0
+        else:
+            base = ARCHETYPE_MODERN_UNMASTED
+            derived_name = class_name or "modern_unmasted"
+            ref_tonnage = 35000.0
     elif mast_count == 1:
         base = ARCHETYPE_1_MAST_FORE_AFT
         derived_name = class_name or "1_mast_fore_aft"
@@ -350,6 +378,7 @@ def profile_from_masts_and_rig(
     draft = base.draft_meters
     freeboard = base.freeboard_meters
     downwind_slope = base.downwind_leeway_slope
+    crosswind_slope = base.crosswind_leeway_slope
     length_m = base.length_m
     beam_m = base.beam_m
     super_h = base.superstructure_or_rig_height_m
@@ -360,8 +389,8 @@ def profile_from_masts_and_rig(
 
     if tonnage is not None and tonnage > 0:
         scale_factor = (tonnage / ref_tonnage) ** (1.0 / 3.0)
-        # Constrain scaling to realistic physical limits [0.5, 1.8]
-        scale_factor = max(0.5, min(1.8, scale_factor))
+        # Constrain scaling to realistic physical limits [0.44, 1.8]
+        scale_factor = max(0.44, min(1.8, scale_factor))
         draft = round(base.draft_meters * scale_factor, 2)
         freeboard = round(base.freeboard_meters * (scale_factor ** 0.8), 2)
         length_m = round(base.length_m * scale_factor, 1)
@@ -369,6 +398,10 @@ def profile_from_masts_and_rig(
         super_h = round(base.superstructure_or_rig_height_m * (scale_factor ** 0.7), 1)
         # Heavier/larger hulls have faster terminal descent and slightly lower leeway slope
         downwind_slope = round(max(0.010, min(0.080, base.downwind_leeway_slope / (scale_factor ** 0.2))), 4)
+        if base.downwind_leeway_slope > 0:
+            crosswind_slope = round(
+                max(0.0, base.crosswind_leeway_slope * (downwind_slope / base.downwind_leeway_slope)), 4
+            )
         descent_rate = round(max(0.35, min(6.0, base.terminal_descent_rate_m_s * (scale_factor ** 0.35))), 2)
         glide = round(max(0.02, min(1.5, base.glide_ratio * (scale_factor ** 0.25))), 3)
         fatigue = round(max(0.25, min(1.8, base.structural_fatigue_rate / (scale_factor ** 0.15))), 3)
@@ -388,7 +421,7 @@ def profile_from_masts_and_rig(
         downwind_leeway_slope=downwind_slope,
         downwind_leeway_offset=base.downwind_leeway_offset,
         crosswind_divergence_deg=base.crosswind_divergence_deg,
-        crosswind_leeway_slope=base.crosswind_leeway_slope,
+        crosswind_leeway_slope=crosswind_slope,
         crosswind_leeway_offset=base.crosswind_leeway_offset,
         jibe_probability_per_hour=base.jibe_probability_per_hour,
         ballast_ratio=base.ballast_ratio,
@@ -492,12 +525,19 @@ STEAM_SIDEWHEELER_1857 = profile_from_masts_and_rig(
     class_name="steam_sidewheeler_1857",
 )
 
-IRON_MAIL_STEAMER_1867 = profile_from_masts_and_rig(
-    mast_count=0,
-    rig_type=RigType.UNMASTED_POWER,
-    is_modern=True,
-    tonnage=2738.0,
+IRON_MAIL_STEAMER_1867 = profile_from_physical_dimensions(
     class_name="iron_mail_steamer_1867",
+    length_m=94.5,
+    beam_m=12.2,
+    draft_m=5.5,
+    freeboard_m=3.8,
+    displacement_tonnes=2738.0,
+    superstructure_or_rig_height_m=22.0,
+    rig_solidity=0.18,
+    hull_material="iron",
+    is_modern=False,
+    mast_count=2,
+    rig_type=RigType.SQUARE,
 )
 
 SPANISH_PASSENGER_STEAMER_1919 = profile_from_masts_and_rig(
@@ -530,14 +570,30 @@ T2_SULPHUR_TANKER_1963 = replace(
     cargo_density_class="dense_bullion_ore",
 )
 
-FLOATING_DEBRIS_PROFILE = replace(
-    profile_from_masts_and_rig(
-        mast_count=1,
-        rig_type=RigType.FORE_AND_AFT,
-        is_modern=False,
-        tonnage=15.0,
-        class_name="surface_debris_lifeboat",
-    ),
+FLOATING_DEBRIS_PROFILE = VesselProfile(
+    class_name="surface_debris_lifeboat",
+    is_modern=False,
+    hull_material="wood",
+    mast_count=0,
+    rig_type=RigType.UNMASTED_POWER,
+    macro_archetype=MacroArchetype.ONE_MAST_FORE_AFT,
+    draft_meters=0.25,
+    freeboard_meters=0.45,
+    downwind_leeway_slope=0.032,
+    downwind_leeway_offset=0.02,
+    crosswind_divergence_deg=18.0,
+    crosswind_leeway_slope=0.008,
+    crosswind_leeway_offset=0.01,
+    jibe_probability_per_hour=0.20,
+    ballast_ratio=0.05,
+    terminal_descent_rate_m_s=0.45,
+    glide_ratio=0.10,
+    structural_fatigue_rate=0.60,
+    length_m=6.5,
+    beam_m=2.1,
+    displacement_tonnes=2.5,
+    superstructure_or_rig_height_m=0.6,
+    rig_solidity=0.35,
     cargo_density_class="light_buoyant",
 )
 

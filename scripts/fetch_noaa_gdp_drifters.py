@@ -63,8 +63,12 @@ def fetch_gdp_chunk(
     for attempt in range(retries):
         req = urllib.request.Request(url, headers={"User-Agent": "StochasticMarineDrift/0.1 (research)"})
         try:
+            max_bytes = 128 * 1024 * 1024
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                text = resp.read().decode("utf-8")
+                raw = resp.read(max_bytes + 1)
+            if len(raw) > max_bytes:
+                raise ValueError(f"ERDDAP GDP response exceeded {max_bytes} bytes")
+            text = raw.decode("utf-8")
             # ERDDAP CSV has units on row 2 (index 1); skip it
             df = pd.read_csv(io.StringIO(text), skiprows=[1], low_memory=False)
             return df

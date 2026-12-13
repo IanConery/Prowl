@@ -22,6 +22,7 @@ vessel:
   is_modern: true
   mast_count: 0
   rig_type: unmasted_power
+  cargo_density_class: dense_bullion_ore
 lkp:
   lat: 19.80
   lon: -66.20

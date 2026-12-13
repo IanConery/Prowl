@@ -144,7 +144,7 @@ def test_model_serialization():
     df = SyntheticCohortGenerator.generate_cohort(num_cases=50, rng_seed=99)
     model = DynamicFounderingModel().fit(df)
 
-    with tempfile.NamedTemporaryFile(suffix=".pkl", delete=False) as tmp:
+    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
         tmp_path = tmp.name
 
     try:

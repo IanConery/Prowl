@@ -120,13 +120,15 @@ def infer_flag_and_service_from_name(
 
     if any(k in desc_l for k in ("pirate", "blackbeard", "privateer", "slaver", "contraband", "smuggler")):
         return "pirate_privateer", "privateer_smuggler"
-    if name_u.startswith("HMS ") or "ROYAL NAVY" in desc_l:
+    if name_u.startswith("HMS ") or "royal navy" in desc_l:
         svc: ServiceType = "training_ship" if "training" in desc_l else "naval_warship"
         return "british", svc
-    if name_u.startswith("USS ") or name_u.startswith("USCGC ") or "U.S. NAVY" in desc_l:
+    if name_u.startswith("USS ") or name_u.startswith("USCGC ") or "u.s. navy" in desc_l or "us navy" in desc_l:
         return "us", "naval_warship"
-    if name_u.startswith("RMS ") or "PASSENGER" in desc_l or "MAIL STEAMER" in desc_l:
-        flag: FlagCode = "british" if name_u.startswith("RMS ") else ("spanish" if "valbanera" in desc_l else "us")
+    if name_u.startswith("RMS ") or "passenger" in desc_l or "mail steamer" in desc_l or "ocean liner" in desc_l:
+        flag: FlagCode = "british" if name_u.startswith("RMS ") else (
+            "spanish" if ("valbanera" in desc_l or "spanish" in desc_l) else "us"
+        )
         return flag, "passenger_liner"
     if any(
         k in desc_l
@@ -146,8 +148,10 @@ def is_roadstead_friendly(
     flag: FlagCode,
     service_type: ServiceType,
 ) -> bool:
-    """Return False if a port/roadstead would be avoided due to wartime hostility or pirate/customs risk."""
+    """Return False if a port/roadstead is historically destroyed or avoided due to war/customs risk."""
     nid = node_id.lower().strip()
+    if (nid == "nombre_de_dios" and year > 1596) or (nid == "port_royal" and year > 1692):
+        return False
 
     # Pirates, privateers, and contraband slavers avoid major garrisoned naval/customs fortresses
     if flag == "pirate_privateer" or service_type == "privateer_smuggler":

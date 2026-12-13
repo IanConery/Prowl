@@ -19,23 +19,31 @@ from src.models.validation import (
 from src.utils.web_explorer import render_web_explorer_html
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Build zero-backend static interactive web explorer HTML bundle.")
+    parser.add_argument("--out", type=Path, default=REPO_ROOT / "docs" / "explorer" / "index.html", help="Output HTML path.")
+    parser.add_argument("--missing-particles", type=int, default=140, help="Particles for unfound targets.")
+    parser.add_argument("--bench-particles", type=int, default=80, help="Particles for withheld benchmarks.")
+    args = parser.parse_args(argv)
+
     git_rev = _git_short_rev()
     all_cases: Dict[str, CaseBenchmarkResult] = {}
 
-    # 1. Run 6 unfound shipwreck targets first so they appear at the top of the explorer selector
-    runner_miss = HistoricalBenchmarkRunner(num_particles=140, run_pinn_check=False)
+    # 1. Run 12 unfound shipwreck targets first so they appear at the top of the explorer selector
+    runner_miss = HistoricalBenchmarkRunner(num_particles=args.missing_particles, run_pinn_check=False)
     for key, tgt in MISSING_HISTORICAL_WRECKS.items():
         all_cases[key] = runner_miss.run_case(tgt, rng_seed=42)
 
     # 2. Run 10 withheld historical validation benchmarks
-    runner_bench = HistoricalBenchmarkRunner(num_particles=80, run_pinn_check=False)
+    runner_bench = HistoricalBenchmarkRunner(num_particles=args.bench_particles, run_pinn_check=False)
     for key, tgt in EXPANDED_HISTORICAL_BENCHMARKS.items():
         all_cases[key] = runner_bench.run_case(tgt, rng_seed=42)
 
     out_html = render_web_explorer_html(
         cases=all_cases,
-        out_html_path=REPO_ROOT / "docs" / "explorer" / "index.html",
+        out_html_path=args.out,
         forensic_map=CASE_FORENSIC_NARRATIVES,
         git_revision=git_rev,
     )

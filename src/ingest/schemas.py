@@ -131,12 +131,12 @@ class EpistemicPrior(BaseModel):
             if cov.shape == (2, 2) and np.all(np.isfinite(cov)):
                 sym_cov = 0.5 * (cov + cov.T)
                 try:
-                    eigvals = np.linalg.eigvalsh(sym_cov)
-                    if float(eigvals.min()) >= -1e-6:
-                        sample = gen.multivariate_normal(
-                            [mean_dx_m, mean_dy_m],
-                            np.maximum(sym_cov, 0.0) if float(eigvals.min()) < 0 else sym_cov,
-                        )
+                    eigvals, eigvecs = np.linalg.eigh(sym_cov)
+                    if float(eigvals.max()) > 0.0 and float(eigvals.min()) >= -1e-3 * float(eigvals.max()):
+                        clamped_vals = np.maximum(eigvals, 0.0)
+                        psd_cov = eigvecs @ np.diag(clamped_vals) @ eigvecs.T
+                        psd_cov = 0.5 * (psd_cov + psd_cov.T)
+                        sample = gen.multivariate_normal([mean_dx_m, mean_dy_m], psd_cov)
                         d_lat, d_lon = meters_to_lat_lon_offsets(float(sample[0]), float(sample[1]), lkp_lat)
                         return lkp_lat + d_lat, lkp_lon + d_lon
                 except np.linalg.LinAlgError:

@@ -26,12 +26,12 @@ class CoastalReliefTile:
 
     @property
     def cell_size_deg(self) -> float:
-        """Approximate grid spacing in degrees (e.g. ~0.000278 for 1/3s CUDEM, ~0.000833 for 3s CRM)."""
+        """Approximate grid spacing in degrees (~0.00009-0.0003 for CUDEM tiles, ~0.000833 for 3s CRM)."""
         return float(self.grid.lats[1] - self.grid.lats[0])
 
     @property
     def resolution_tag(self) -> str:
-        """Return `'noaa_cudem_10m'` for <= 0.00045 deg (~10 m) tiles, else `'noaa_crm_3s'` (~90 m)."""
+        """Return `'noaa_cudem_10m'` for <= 0.00045 deg (~10-45 m CUDEM) tiles, else `'noaa_crm_3s'` (~90 m)."""
         return "noaa_cudem_10m" if self.cell_size_deg <= 0.00045 else "noaa_crm_3s"
 
     def contains(self, lat: float, lon: float, margin_deg: float = 0.0) -> bool:
@@ -98,26 +98,28 @@ class CompositeBathymetricGrid(BathymetricGrid):
         t = self.matching_tile(lat, lon)
         return t.tile_id if t is not None else None
 
-    def sample_depth_bilinear(self, lat: float, lon: float) -> float:
-        """Query ~10 m CUDEM -> ~90 m CRM -> 30s ETOPO 2022, clamped against mapped coral reef crests."""
-        depth_val: Optional[float] = None
-        for tile in self.coastal_tiles:
+    def _sample_tile_hierarchy(self, lat: float, lon: float, start_idx: int = 0) -> float:
+        """Recursively blend finest enclosing tile into next-coarser coastal tile before base ETOPO."""
+        for idx in range(start_idx, len(self.coastal_tiles)):
+            tile = self.coastal_tiles[idx]
             if tile.contains(lat, lon):
                 col = min(self.collar_deg, 0.15 * min(tile.lat_max - tile.lat_min, tile.lon_max - tile.lon_min))
                 w = tile.edge_blend_weight(lat, lon, collar_deg=col)
+                if w >= 0.999:
+                    return tile.grid.sample_depth_bilinear(lat, lon)
                 if w > 0.0:
                     fine_d = tile.grid.sample_depth_bilinear(lat, lon)
-                    if w >= 0.999:
-                        depth_val = fine_d
-                    else:
-                        coarse_d = super().sample_depth_bilinear(lat, lon)
-                        depth_val = float(w * fine_d + (1.0 - w) * coarse_d)
-                    break
+                    coarse_d = self._sample_tile_hierarchy(lat, lon, start_idx=idx + 1)
+                    return float(w * fine_d + (1.0 - w) * coarse_d)
+        return super().sample_depth_bilinear(lat, lon)
 
-        if depth_val is None:
-            depth_val = super().sample_depth_bilinear(lat, lon)
+    def sample_depth_bilinear(self, lat: float, lon: float) -> float:
+        """Query ~10 m CUDEM -> ~90 m CRM -> 30s ETOPO 2022, clamped against mapped coral reef crests."""
+        depth_val = self._sample_tile_hierarchy(lat, lon, start_idx=0)
 
-        if self.reef_mask is not None and 0.4 < depth_val <= 35.0:
+        # Apply mapped S-57 / Natural Earth coral reef crests across all submerged marine cells
+        # (including steep oceanic atoll walls where 30s ETOPO blurs narrow reefs to > 35 m).
+        if self.reef_mask is not None and depth_val > 0.0:
             reef_d = self.reef_mask.least_depth_at_point(lat, lon)
             if reef_d is not None and reef_d < depth_val:
                 depth_val = float(reef_d)
@@ -178,9 +180,11 @@ def save_coastal_crm_tiles(
     }
     for t in tiles:
         tid = str(t["tile_id"])
+        raw_depth = np.asarray(t["depth_m"], dtype=np.float32)
+        clean_depth = np.where(np.isfinite(raw_depth) & (np.abs(raw_depth) < 1.5e4), raw_depth, np.nan).astype(np.float32)
         arrays[f"{tid}__volume"] = np.array(str(t["volume"]))
-        arrays[f"{tid}__lats"] = np.asarray(t["lats"], dtype=np.float32)
-        arrays[f"{tid}__lons"] = np.asarray(t["lons"], dtype=np.float32)
-        arrays[f"{tid}__depth_m"] = np.asarray(t["depth_m"], dtype=np.float16)
+        arrays[f"{tid}__lats"] = np.asarray(t["lats"], dtype=np.float64)
+        arrays[f"{tid}__lons"] = np.asarray(t["lons"], dtype=np.float64)
+        arrays[f"{tid}__depth_m"] = clean_depth
     np.savez_compressed(dest, **arrays)
     return dest

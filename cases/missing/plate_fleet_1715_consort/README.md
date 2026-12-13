@@ -12,11 +12,11 @@ Unverified primary ballast mound of a 1715 Spanish Plate Fleet consort driven on
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`27.8666°N, 80.4225°W`** |
-| **Mean Predicted Water Depth** | **`16 m`** |
-| **50% Core Search Zone** | **`104.5 km²`** |
-| **80% Search Zone** | **`211.6 km²`** |
-| **95% Search Zone** | **`370.4 km²`** *(down from `5,215.3 km²` naive radius — **`92.9%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`27.8489°N, 80.4269°W`** |
+| **Mean Predicted Water Depth** | **`17 m`** |
+| **50% Core Search Zone** | **`120.8 km²`** |
+| **80% Search Zone** | **`274.8 km²`** |
+| **95% Search Zone** | **`496.3 km²`** *(down from `5,215.3 km²` naive radius — **`90.5%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `27.8100°N, 80.1600°W` (Tier 2, `Northern flank of 1715 Plate Fleet off Sebastian/Vero barrier reef`) |
 | **Downstream Surface Clue** | `27.8500°N, 80.4400°W` (+2.5 h — Wreckage and survivor landings documented along barrier beach near Sebastian Inlet (August 1715)) |
 
@@ -64,7 +64,7 @@ Shallow carbonate hardbottom and sand-veneered reef ridges (`10–22 m`). Ideal 
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

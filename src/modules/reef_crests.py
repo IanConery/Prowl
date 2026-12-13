@@ -48,32 +48,75 @@ class ReefCrestMask:
                     best = d
         return best
 
+    @staticmethod
+    def _first_intersection_point(inter: Any, start_pt: Point) -> Tuple[float, float]:
+        """Extract the earliest entry coordinate along `inter` closest to `start_pt` (lon0, lat0)."""
+        best_dist = float("inf")
+        best_xy = (float(start_pt.x), float(start_pt.y))
+        geoms = getattr(inter, "geoms", [inter])
+        for g in geoms:
+            if g.is_empty:
+                continue
+            coords = list(g.coords) if hasattr(g, "coords") else list(g.exterior.coords)
+            for x_c, y_c in coords:
+                dist2 = (x_c - start_pt.x) ** 2 + (y_c - start_pt.y) ** 2
+                if dist2 < best_dist:
+                    best_dist = dist2
+                    best_xy = (float(x_c), float(y_c))
+        return best_xy[1], best_xy[0]
+
     def segment_least_depth(
-        self, lat0: float, lon0: float, lat1: float, lon1: float
+        self,
+        lat0: float,
+        lon0: float,
+        lat1: float,
+        lon1: float,
+        draft_threshold_m: Optional[float] = None,
     ) -> Optional[Tuple[float, Tuple[float, float]]]:
-        """If segment crosses a shallow reef crest, return `(least_depth_m, (hit_lat, hit_lon))`."""
+        """If segment crosses a shallow reef crest, return earliest grounding `(least_depth_m, (hit_lat, hit_lon))`."""
         if self.tree is None:
             return None
         if abs(lat1 - lat0) < 1e-9 and abs(lon1 - lon0) < 1e-9:
             d0 = self.least_depth_at_point(lat0, lon0)
             return (d0, (lat0, lon0)) if d0 is not None else None
+        start_pt = Point(float(lon0), float(lat0))
         seg = LineString([(float(lon0), float(lat0)), (float(lon1), float(lat1))])
         cand_idx = self.tree.query(seg)
-        best_d: Optional[float] = None
-        best_pt: Tuple[float, float] = (lat1, lon1)
+
+        earliest_grounding_dist2 = float("inf")
+        earliest_grounding: Optional[Tuple[float, Tuple[float, float]]] = None
+        shallowest_any: Optional[Tuple[float, float, Tuple[float, float]]] = None
+
         for idx in cand_idx:
             i = int(idx)
             poly = self.polygons[i]
             if poly.intersects(seg):
                 d = self.least_depths_m[i]
-                if best_d is None or d < best_d:
-                    inter = poly.intersection(seg)
-                    c = inter.centroid
-                    best_d = d
-                    best_pt = (float(c.y), float(c.x))
-        if best_d is None:
+                inter = poly.intersection(seg)
+                hit_lat, hit_lon = self._first_intersection_point(inter, start_pt)
+                dist2 = (hit_lon - lon0) ** 2 + (hit_lat - lat0) ** 2
+                if draft_threshold_m is not None and d <= draft_threshold_m:
+                    if dist2 < earliest_grounding_dist2 or (
+                        abs(dist2 - earliest_grounding_dist2) <= 1e-16
+                        and earliest_grounding is not None
+                        and d < earliest_grounding[0]
+                    ):
+                        earliest_grounding_dist2 = dist2
+                        earliest_grounding = (d, (hit_lat, hit_lon))
+                if shallowest_any is None or (dist2, d) < (shallowest_any[0], shallowest_any[1]) and (
+                    draft_threshold_m is None and d <= shallowest_any[1]
+                ):
+                    pass
+                if shallowest_any is None or d < shallowest_any[1] or (
+                    abs(d - shallowest_any[1]) <= 1e-9 and dist2 < shallowest_any[0]
+                ):
+                    shallowest_any = (dist2, d, (hit_lat, hit_lon))
+
+        if earliest_grounding is not None:
+            return earliest_grounding
+        if shallowest_any is None:
             return None
-        return best_d, best_pt
+        return shallowest_any[1], shallowest_any[2]
 
 
 def load_reef_crest_mask(geojson_path: str | Path = DEFAULT_REEF_CRESTS_PATH) -> Optional[ReefCrestMask]:

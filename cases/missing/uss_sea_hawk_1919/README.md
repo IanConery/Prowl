@@ -12,11 +12,11 @@ US Navy wooden motor patrol boat (SP-2365) assigned to Key West Seventh Naval Di
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`24.4582°N, 81.8622°W`** |
-| **Mean Predicted Water Depth** | **`155 m`** |
-| **50% Core Search Zone** | **`443.6 km²`** |
-| **80% Search Zone** | **`1,018.6 km²`** |
-| **95% Search Zone** | **`1,816.1 km²`** *(down from `6,734.6 km²` naive radius — **`73.0%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`24.4286°N, 81.8656°W`** |
+| **Mean Predicted Water Depth** | **`227 m`** |
+| **50% Core Search Zone** | **`502.2 km²`** |
+| **80% Search Zone** | **`1,161.7 km²`** |
+| **95% Search Zone** | **`2,122.7 km²`** *(down from `6,734.6 km²` naive radius — **`68.5%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `24.4800°N, 81.7500°W` (Tier 2, `Key West outer approach channel prior to Sept 9-10 1919 hurricane peak`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -57,7 +57,7 @@ Mixed patch-reef and outer shelf sand channels (`18–160 m`). Because a `13.7 m
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

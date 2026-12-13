@@ -15,6 +15,7 @@ Outputs five PNG charts into `docs/assets/`:
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 from pathlib import Path
@@ -640,7 +641,7 @@ def generate_sps_backtrack_accuracy() -> Path:
     curr = get_cached_current_grid()
     bathy = get_cached_etopo_grid()
     tracks = get_cached_ibtracs()
-    inv = InverseBacktrackModel.load(REPO_ROOT / "data" / "processed" / "inverse_backtracker_model.pkl")
+    inv = InverseBacktrackModel.load(REPO_ROOT / "data" / "processed" / "inverse_backtracker_model.json")
 
     sps_rows: List[Dict[str, Any]] = []
     lkp_rows: List[Dict[str, Any]] = []
@@ -1035,14 +1036,23 @@ def generate_benchmark_comparison() -> Path:
     ax_drift.set_ylabel("Mean 24-Hour Position Error on Held-Out Buoys (km)")
     ax_drift.set_title("(b) 24-Hour Ocean Drift Error Across 1,463 Unseen NOAA Buoy Legs")
 
+    n_hist_tot = len(rows)
+    n_hist_in95 = sum(1 for r in rows if r["in_95"])
+    pct_hist_in95 = int(round(100.0 * n_hist_in95 / max(1, n_hist_tot)))
+    inv_metrics = InverseBacktrackModel.load(
+        REPO_ROOT / "data" / "processed" / "inverse_backtracker_model.json"
+    ).metrics
+    blind_n = int(inv_metrics.get("blind_holdout_n", 13))
+    blind_err_km = float(inv_metrics.get("blind_holdout_err_km", 1.84))
+
     ax_drift.text(
         0.37,
         0.96,
         "Out-of-Sample Validation Highlights:\n"
-        f"• 10 Historical Wrecks (1622–2015):\n"
-        f"  9 / 10 (90%) inside 95% zone | {mean_err:.2f} km mean peak error\n"
-        "• 10 Strictly Blind NOAA AWOIS Survey Holdouts:\n"
-        "  10 / 10 (100%) inside 95% zone | 2.99 km mean peak error\n"
+        f"• {n_hist_tot} Historical Wrecks (1622–2015):\n"
+        f"  {n_hist_in95} / {n_hist_tot} ({pct_hist_in95}%) inside 95% zone | {mean_err:.2f} km mean peak error\n"
+        f"• {blind_n} Strictly Blind NOAA AWOIS Survey Holdouts:\n"
+        f"  Withheld from calibration | {blind_err_km:.2f} km mean backtrack error\n"
         "• 56 Held-Out NOAA Drifter Buoys (1,463 24h legs):\n"
         "  21.39 km -> 9.58 km (-55.2% error, R² = 0.770)",
         transform=ax_drift.transAxes,
@@ -1308,6 +1318,23 @@ def generate_missing_wrecks_basin_map(
 
 
 def main() -> int:
+    global ASSETS_DIR
+    parser = argparse.ArgumentParser(description="Generate static documentation PNG figures into docs/assets/.")
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=ASSETS_DIR,
+        help="Output directory for generated PNG figures (default: docs/assets).",
+    )
+    parser.add_argument(
+        "--num-particles",
+        type=int,
+        default=80,
+        help="Monte Carlo particle count for spatial benchmark maps (default: 80).",
+    )
+    args = parser.parse_args()
+    ASSETS_DIR = args.out_dir
+
     _configure_style()
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -1315,7 +1342,7 @@ def main() -> int:
     coast_mask = get_cached_coastline_mask()
 
     # Run the 4 spatial map benchmarks deterministically with PINN check disabled (PINN does not alter contours)
-    runner = HistoricalBenchmarkRunner(num_particles=80, run_pinn_check=False)
+    runner = HistoricalBenchmarkRunner(num_particles=args.num_particles, run_pinn_check=False)
     targets = {
         "atocha": ATOCHA_1622,
         "ss_central_america": SS_CENTRAL_AMERICA_1857,

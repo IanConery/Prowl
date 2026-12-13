@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`20.5601°N, 91.8236°W`** |
-| **Mean Predicted Water Depth** | **`158 m`** |
-| **50% Core Search Zone** | **`896.2 km²`** |
-| **80% Search Zone** | **`1,915.4 km²`** |
-| **95% Search Zone** | **`3,259.8 km²`** *(down from `11,034.0 km²` naive radius — **`70.5%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`20.4247°N, 92.0280°W`** |
+| **Mean Predicted Water Depth** | **`155 m`** |
+| **50% Core Search Zone** | **`996.4 km²`** |
+| **80% Search Zone** | **`2,157.6 km²`** |
+| **95% Search Zone** | **`3,784.6 km²`** *(down from `11,034.0 km²` naive radius — **`65.7%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `20.6600°N, 91.9700°W` (Tier 2, `Outer Campeche Bank roughly 8 Spanish leagues north of Cayo Arcas`) |
 | **Downstream Surface Clue** | `20.2100°N, 91.9700°W` (+16 h — Launch carrying 39 survivors driven south-southwest onto Cayo Arcas / Campeche coast after sinking) |
 
@@ -58,7 +58,7 @@ Outer Campeche Bank carbonate-mud and patch-reef shelf (`35–70 m`). Ideal for 
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

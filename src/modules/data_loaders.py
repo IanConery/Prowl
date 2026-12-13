@@ -71,12 +71,19 @@ def load_etopo_bathymetry(nc_path: str | Path = DEFAULT_ETOPO_PATH) -> Bathymetr
         lats = np.asarray(ds[lat_name].values, dtype=np.float64)
         lons = np.asarray(ds[lon_name].values, dtype=np.float64)
         elev = np.asarray(ds[var_name].values, dtype=np.float64)
+        if elev.ndim > 2:
+            elev = np.squeeze(elev)
 
-    # Ensure strictly ascending coordinates
+    # Ensure strictly ascending coordinates and [-180, 180] longitude convention
     if lats[0] > lats[-1]:
         lats = lats[::-1]
         elev = elev[::-1, :]
-    if lons[0] > lons[-1]:
+    if np.any(lons > 180.0):
+        lons = np.where(lons > 180.0, lons - 360.0, lons)
+        order = np.argsort(lons)
+        lons = lons[order]
+        elev = elev[:, order]
+    elif lons[0] > lons[-1]:
         lons = lons[::-1]
         elev = elev[:, ::-1]
 
@@ -120,25 +127,49 @@ def load_ocean_currents(nc_path: str | Path = DEFAULT_CURRENTS_PATH) -> OceanCur
 
         u_da = ds[u_name]
         v_da = ds[v_name]
+        # Squeeze singleton extra dimensions (e.g. surface z=0 on 4D CF grids)
+        squeeze_dims = [
+            d for d in u_da.dims if d not in (lat_name, lon_name) and int(u_da.sizes[d]) == 1
+        ]
+        keep_time_dim = [
+            d for d in u_da.dims if d not in (lat_name, lon_name) and d not in squeeze_dims
+        ]
+        if not keep_time_dim and len(squeeze_dims) > 1:
+            # Keep at most one leading dimension if needed, squeeze remaining singletons
+            squeeze_dims = squeeze_dims[1:]
+        if squeeze_dims:
+            u_da = u_da.squeeze(dim=squeeze_dims, drop=True)
+            v_da = v_da.squeeze(dim=squeeze_dims, drop=True)
         extra_dims = [d for d in u_da.dims if d not in (lat_name, lon_name)]
-        target_dims = tuple(extra_dims[:1]) + (lat_name, lon_name)
+        if len(extra_dims) > 1:
+            for d in extra_dims[1:]:
+                u_da = u_da.isel({d: 0}, drop=True)
+                v_da = v_da.isel({d: 0}, drop=True)
+            extra_dims = extra_dims[:1]
+        target_dims = tuple(extra_dims) + (lat_name, lon_name)
 
         u_arr = np.asarray(u_da.transpose(*target_dims).values, dtype=np.float64)
         v_arr = np.asarray(v_da.transpose(*target_dims).values, dtype=np.float64)
+        eu_da = ds[eu_name] if eu_name is not None else None
+        ev_da = ds[ev_name] if ev_name is not None else None
+        if eu_da is not None and squeeze_dims:
+            eu_da = eu_da.squeeze(dim=[d for d in squeeze_dims if d in eu_da.dims], drop=True)
+        if ev_da is not None and squeeze_dims:
+            ev_da = ev_da.squeeze(dim=[d for d in squeeze_dims if d in ev_da.dims], drop=True)
         eu_arr = (
-            np.asarray(ds[eu_name].transpose(*target_dims).values, dtype=np.float64)
-            if eu_name is not None
+            np.asarray(eu_da.transpose(*target_dims).values, dtype=np.float64)
+            if eu_da is not None
             else None
         )
         ev_arr = (
-            np.asarray(ds[ev_name].transpose(*target_dims).values, dtype=np.float64)
-            if ev_name is not None
+            np.asarray(ev_da.transpose(*target_dims).values, dtype=np.float64)
+            if ev_da is not None
             else None
         )
         lats = np.asarray(ds[lat_name].values, dtype=np.float64)
         lons = np.asarray(ds[lon_name].values, dtype=np.float64)
 
-    # Ensure strictly ascending coordinates along lat/lon axes
+    # Ensure strictly ascending coordinates along lat/lon axes and [-180, 180] longitudes
     lat_axis = -2
     lon_axis = -1
     if lats[0] > lats[-1]:
@@ -149,7 +180,17 @@ def load_ocean_currents(nc_path: str | Path = DEFAULT_CURRENTS_PATH) -> OceanCur
             eu_arr = np.flip(eu_arr, axis=lat_axis)
         if ev_arr is not None:
             ev_arr = np.flip(ev_arr, axis=lat_axis)
-    if lons[0] > lons[-1]:
+    if np.any(lons > 180.0):
+        lons = np.where(lons > 180.0, lons - 360.0, lons)
+        order = np.argsort(lons)
+        lons = lons[order]
+        u_arr = np.take(u_arr, order, axis=lon_axis)
+        v_arr = np.take(v_arr, order, axis=lon_axis)
+        if eu_arr is not None:
+            eu_arr = np.take(eu_arr, order, axis=lon_axis)
+        if ev_arr is not None:
+            ev_arr = np.take(ev_arr, order, axis=lon_axis)
+    elif lons[0] > lons[-1]:
         lons = lons[::-1]
         u_arr = np.flip(u_arr, axis=lon_axis)
         v_arr = np.flip(v_arr, axis=lon_axis)
@@ -185,7 +226,13 @@ def load_hycom_3d_currents(
         lats = lats[::-1]
         u_arr = np.flip(u_arr, axis=-2)
         v_arr = np.flip(v_arr, axis=-2)
-    if lons[0] > lons[-1]:
+    if np.any(lons > 180.0):
+        lons = np.where(lons > 180.0, lons - 360.0, lons)
+        order = np.argsort(lons)
+        lons = lons[order]
+        u_arr = np.take(u_arr, order, axis=-1)
+        v_arr = np.take(v_arr, order, axis=-1)
+    elif lons[0] > lons[-1]:
         lons = lons[::-1]
         u_arr = np.flip(u_arr, axis=-1)
         v_arr = np.flip(v_arr, axis=-1)
@@ -437,16 +484,32 @@ def load_ibtracs_tracks(
     return df.reset_index(drop=True)
 
 
+def _estimate_central_pressure_from_wind_hpa(v_max_ms: float, lat_deg: float = 22.0) -> float:
+    """Invert Knaff & Zehr (2007) / Holland (1980) Atlantic wind-pressure relation when IBTrACS pressure is NaN."""
+    # Subtract nominal ~2.5 m/s translation asymmetry and convert 10 m sustained wind to gradient level
+    v_rot_10 = max(5.0, float(v_max_ms) - 2.5)
+    v_grad = v_rot_10 / 0.85
+    # Climatological Holland B increases mildly with intensity (~1.15 for TS to ~1.55 for major hurricanes)
+    b_clim = min(1.65, max(1.10, 1.05 + 0.008 * v_rot_10 + 0.004 * max(0.0, 25.0 - abs(lat_deg))))
+    delta_p_hpa = (1.225 * math.e * (v_grad ** 2)) / (b_clim * 100.0)
+    return round(min(1010.0, max(880.0, 1013.25 - delta_p_hpa)), 1)
+
+
 def ibtracs_row_to_cyclone(row: pd.Series | Dict[str, Any]) -> TropicalCyclone:
     """Convert a single IBTrACS track row into a physics TropicalCyclone instance."""
+    lat_val = float(row["lat"])
+    lon_val = float(row["lon"])
     v_max_ms = float(row["wind_ms"]) if pd.notna(row.get("wind_ms")) else 25.0
-    p_central = float(row["pressure_hpa"]) if pd.notna(row.get("pressure_hpa")) else 990.0
+    if pd.notna(row.get("pressure_hpa")) and float(row["pressure_hpa"]) > 850.0:
+        p_central = float(row["pressure_hpa"])
+    else:
+        p_central = _estimate_central_pressure_from_wind_hpa(v_max_ms, lat_deg=lat_val)
     rmw_km = float(row["rmw_km"]) if pd.notna(row.get("rmw_km")) and float(row["rmw_km"]) > 5.0 else 35.0
     return TropicalCyclone(
         storm_name=str(row.get("name", "UNNAMED")),
         year=int(row["season"]),
-        eye_lat=float(row["lat"]),
-        eye_lon=float(row["lon"]),
+        eye_lat=lat_val,
+        eye_lon=lon_val,
         v_max_m_s=max(5.0, v_max_ms),
         p_central_hpa=min(1010.0, max(870.0, p_central)),
         r_max_km=min(150.0, max(10.0, rmw_km)),

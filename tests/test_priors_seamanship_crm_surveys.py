@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import numpy as np
+import pytest
 
 from src.ingest.dossier import (
     AlternativeHypothesisSpec,
@@ -19,7 +20,8 @@ from src.models.bidirectional_search import (
 )
 from src.models.forward_drift import EnvironmentalConditions, ForwardDriftSimulator
 from src.models.validation import CaseBenchmarkResult, HistoricalBenchmarkRunner
-from src.modules.coastal_bathymetry import CompositeBathymetricGrid, load_coastal_crm_tiles
+from src.modules.coastal_bathymetry import DEFAULT_CRM_TILES_PATH, CompositeBathymetricGrid, load_coastal_crm_tiles
+from src.modules.data_loaders import DEFAULT_ETOPO_PATH, resolve_data_path
 from src.modules.roadstead_network import RoadsteadNode, compute_tactical_seamanship_velocity
 from src.profiles.presets import BERMUDA_SLOOP_1710, SPANISH_GALLEON_1620
 from src.utils.geo import lat_lon_to_meters_offsets
@@ -128,6 +130,10 @@ def test_tactical_seamanship_claws_off_lee_shore_and_seeks_roadstead() -> None:
     assert np.mean([p.lat for p in res_crew.particles]) > np.mean([p.lat for p in res_dead.particles])
 
 
+@pytest.mark.skipif(
+    not (resolve_data_path(DEFAULT_ETOPO_PATH).exists() and resolve_data_path(DEFAULT_CRM_TILES_PATH).exists()),
+    reason="Local ETOPO or coastal CRM 3s tiles not cached",
+)
 def test_coastal_crm_3s_composite_bathymetry() -> None:
     """Cached 3-arc-second (~90 m) NOAA CRM tiles must load and attach cleanly to the base ETOPO grid."""
     tiles = load_coastal_crm_tiles()
@@ -226,7 +232,8 @@ def test_multi_hypothesis_dossier_and_map_export(tmp_path: Path) -> None:
     hyp_ids = {p.terminal_info.get("hypothesis_id") for p in res.bidirectional.forward_result.particles}
     assert "primary" in hyp_ids
     assert "northern_drift_hyp" in hyp_ids
-    assert res.bidirectional.bathymetry_source_label.startswith("noaa_crm_3s+")
+    if resolve_data_path(DEFAULT_ETOPO_PATH).exists() and resolve_data_path(DEFAULT_CRM_TILES_PATH).exists():
+        assert res.bidirectional.bathymetry_source_label.startswith(("noaa_crm_3s+", "noaa_cudem_10m+"))
 
     html_out = render_search_map_html({"multi_hyp": res}, tmp_path / "multi_hyp_map.html")
     html_txt = html_out.read_text(encoding="utf-8")

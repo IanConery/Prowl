@@ -117,19 +117,19 @@ CURATED_CAPTAIN_PERSONAS: Dict[str, CaptainPersonaProfile] = {
     ),
     "urca_de_lima_1715": CaptainPersonaProfile(
         captain_name="Capt. Miguel de Lima y Melo / Santisteban (Urca de Lima, 1715)",
-        loss_frame_risk_seeking=0.30,
+        loss_frame_risk_seeking=0.15,
         local_shoal_familiarity=0.35,
         plan_continuation_bias=0.0,
         crisis_composure=1.20,
-        tactical_beaching_affinity=0.68,
-        delta_w_crew=0.28,
+        tactical_beaching_affinity=0.25,
+        delta_w_crew=0.22,
         delta_w_plunder_cargo=-0.05,
         delta_w_evasion=0.0,
         delta_w_duty=0.05,
         evidence_citations=[
-            "AGI Contratacion 5103 / 1715 survivor depositions: Urca de Lima steered into a coastal river/inlet "
-            "mouth near Fort Pierce bar during the July 31, 1715 hurricane, grounding intact on sandbar rather "
-            "than shattering on outer rock reefs and saving most of the crew and stores.",
+            "Pre-loss Carrera de Indias merchant-urca storeship command background (AGI Contratacion 5103): "
+            "seasoned Dutch-built storeship master carrying non-bullion fleet provisions and hides rather than "
+            "crown specie, carrying lower institutional crown-audit beaching penalty than royal capitana/almiranta.",
         ],
     ),
     "herndon_central_america_1857": CaptainPersonaProfile(

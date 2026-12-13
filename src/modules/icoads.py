@@ -131,9 +131,9 @@ class ICOADSShipboardGrid:
             return None
 
         w_sum = sum(weights)
-        u_val = sum(w * u for w, u in zip(weights, us)) / w_sum
-        v_val = sum(w * v for w, v in zip(weights, vs)) / w_sum
-        wspd_val = max(math.hypot(u_val, v_val), sum(w * s for w, s in zip(weights, ws)) / w_sum)
+        u_val = sum(w * u for w, u in zip(weights, us, strict=False)) / w_sum
+        v_val = sum(w * v for w, v in zip(weights, vs, strict=False)) / w_sum
+        wspd_val = max(math.hypot(u_val, v_val), sum(w * s for w, s in zip(weights, ws, strict=False)) / w_sum)
         if ps:
             pw_sum = sum(pw for pw, _ in ps)
             p_val = sum(pw * pv for pw, pv in ps) / pw_sum

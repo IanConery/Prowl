@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`33.5816°N, 75.8269°W`** |
-| **Mean Predicted Water Depth** | **`2,732 m`** |
-| **50% Core Search Zone** | **`832.0 km²`** |
-| **80% Search Zone** | **`1,876.6 km²`** |
-| **95% Search Zone** | **`3,393.6 km²`** *(down from `8,447.9 km²` naive radius — **`59.8%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`33.5998°N, 75.7466°W`** |
+| **Mean Predicted Water Depth** | **`2,905 m`** |
+| **50% Core Search Zone** | **`1,069.8 km²`** |
+| **80% Search Zone** | **`2,401.1 km²`** |
+| **95% Search Zone** | **`4,242.2 km²`** *(down from `8,447.9 km²` naive radius — **`49.8%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `33.3700°N, 76.1900°W` (Tier 1, `Gulf Stream axis ~111 nmi SSW of Diamond Shoals Lightship`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -57,7 +57,7 @@ Upper continental slope under the Gulf Stream axis (`600–1,000 m`). Recommend 
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

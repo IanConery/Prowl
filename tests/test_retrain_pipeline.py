@@ -89,7 +89,7 @@ def test_retrain_models_evaluation_metrics(tmp_path: Path):
     geojson_p = resolve_data_path("data/processed/clean_shipwrecks.geojson")
     if not jsonl_p.exists():
         pytest.skip("Local clean_shipwrecks.jsonl not generated yet")
-    foundering_out = str(tmp_path / "foundering_model.pkl")
+    foundering_out = str(tmp_path / "foundering_model.json")
     gnn_out = str(tmp_path / "convoy_gnn.pt")
     metrics_out = str(tmp_path / "metrics.json")
 

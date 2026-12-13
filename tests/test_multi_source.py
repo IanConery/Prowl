@@ -1,6 +1,5 @@
 """Unit and integration tests for 5-source shipwreck merging and batch NOAA environmental enrichment."""
 
-from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
@@ -270,13 +269,16 @@ def test_batch_enrichment_matches_single_site():
     assert bat_s["loss_year_nearest_storm_km"] == pytest.approx(ref_s["loss_year_nearest_storm_km"], abs=0.2)
 
 
+from src.modules.data_loaders import resolve_data_path
+
+
 @pytest.mark.skipif(
-    not Path("data/processed/multi_source_shipwrecks.csv").exists(),
+    not resolve_data_path("data/processed/multi_source_shipwrecks.csv").exists(),
     reason="Unified multi-source CSV not built locally",
 )
 def test_built_multi_source_catalog_integrity():
     """Verify generated 5-source catalog has expected scale, zero critical nulls, and clean boundaries."""
-    df = pd.read_csv("data/processed/multi_source_shipwrecks.csv")
+    df = pd.read_csv(resolve_data_path("data/processed/multi_source_shipwrecks.csv"))
     assert len(df) > 5000
     assert df[["wreck_lat", "wreck_lon", "effective_depth_m", "ibtracs_storms_150km", "region_subbasin"]].isna().sum().sum() == 0
     assert (df["wreck_lat"].between(9.0, 35.0)).all()

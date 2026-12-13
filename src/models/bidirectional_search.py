@@ -35,7 +35,7 @@ from src.models.forward_drift import (
     ForwardDriftSimulator,
     ForwardSimulationResult,
 )
-from src.models.foundering import DynamicFounderingModel
+from src.models.foundering import DEFAULT_FOUNDERING_MODEL_PATH, DynamicFounderingModel
 from src.models.inverse_backtracker import DEFAULT_INVERSE_MODEL_PATH, InverseBacktrackModel
 from src.models.neural_ode import PhysicsInformedNeuralODE
 from src.modules.coastal_bathymetry import CompositeBathymetricGrid, attach_coastal_crm_tiles
@@ -119,9 +119,6 @@ def get_cached_ibtracs(ibtracs_path: str | Path = DEFAULT_IBTRACS_PATH) -> Any:
     tracks = load_ibtracs_tracks(path)
     _ENV_CACHE[key] = tracks
     return tracks
-
-
-DEFAULT_FOUNDERING_MODEL_PATH = "data/processed/foundering_model.pkl"
 
 
 def get_cached_current_grid(currents_path: str | Path = DEFAULT_CURRENTS_PATH) -> Optional[OceanCurrentGrid]:
@@ -355,25 +352,10 @@ class NegativeSurveyZone:
             notes=notes,
         )
 
-    def contains_grid(self, lon_mesh: np.ndarray, lat_mesh: np.ndarray) -> np.ndarray:
-        """Vectorized ray-casting point-in-polygon mask over 2D `(LON, LAT)` meshgrids."""
+    def _points_in_ring(self, qx: np.ndarray, qy: np.ndarray) -> np.ndarray:
         ring = self.polygon_lon_lat
-        if len(ring) < 4:
-            return np.zeros(lon_mesh.shape, dtype=bool)
         xs = np.asarray([p[0] for p in ring], dtype=np.float64)
         ys = np.asarray([p[1] for p in ring], dtype=np.float64)
-        inside = np.zeros(lon_mesh.shape, dtype=bool)
-        # Fast bounding-box prefilter
-        in_bbox = (
-            (lon_mesh >= float(xs.min()))
-            & (lon_mesh <= float(xs.max()))
-            & (lat_mesh >= float(ys.min()))
-            & (lat_mesh <= float(ys.max()))
-        )
-        if not np.any(in_bbox):
-            return inside
-        qx = lon_mesh[in_bbox]
-        qy = lat_mesh[in_bbox]
         sub_in = np.zeros(qx.shape, dtype=bool)
         for i in range(len(ring) - 1):
             x1, y1 = xs[i], ys[i]
@@ -383,7 +365,57 @@ class NegativeSurveyZone:
                 dy = (y2 - y1) if abs(y2 - y1) > 1e-15 else 1e-15
                 x_int = (x2 - x1) * (qy - y1) / dy + x1
                 sub_in ^= cond & (qx < x_int)
-        inside[in_bbox] = sub_in
+        return sub_in
+
+    def coverage_grid(self, lon_mesh: np.ndarray, lat_mesh: np.ndarray, subsamples: int = 5) -> np.ndarray:
+        """Compute fractional cell coverage in [0, 1] over 2D `(LON, LAT)` grids via 5x5 supersampling."""
+        ring = self.polygon_lon_lat
+        if len(ring) < 4:
+            return np.zeros(lon_mesh.shape, dtype=np.float64)
+        xs = np.asarray([p[0] for p in ring], dtype=np.float64)
+        ys = np.asarray([p[1] for p in ring], dtype=np.float64)
+        dlon = abs(float(lon_mesh[0, 1] - lon_mesh[0, 0])) if lon_mesh.ndim == 2 and lon_mesh.shape[1] > 1 else 0.0
+        dlat = abs(float(lat_mesh[1, 0] - lat_mesh[0, 0])) if lat_mesh.ndim == 2 and lat_mesh.shape[0] > 1 else 0.0
+        if subsamples <= 1 or (dlon <= 1e-12 and dlat <= 1e-12):
+            return self.contains_grid(lon_mesh, lat_mesh).astype(np.float64)
+
+        cov = np.zeros(lon_mesh.shape, dtype=np.float64)
+        in_bbox = (
+            (lon_mesh >= float(xs.min()) - 0.5 * dlon)
+            & (lon_mesh <= float(xs.max()) + 0.5 * dlon)
+            & (lat_mesh >= float(ys.min()) - 0.5 * dlat)
+            & (lat_mesh <= float(ys.max()) + 0.5 * dlat)
+        )
+        if not np.any(in_bbox):
+            return cov
+
+        cx = lon_mesh[in_bbox]
+        cy = lat_mesh[in_bbox]
+        offs = (np.arange(subsamples, dtype=np.float64) + 0.5) / float(subsamples) - 0.5
+        ox, oy = np.meshgrid(offs * dlon, offs * dlat)
+        sub_qx = cx[:, None] + ox.ravel()[None, :]
+        sub_qy = cy[:, None] + oy.ravel()[None, :]
+        hits = self._points_in_ring(sub_qx.ravel(), sub_qy.ravel()).reshape(sub_qx.shape)
+        cov[in_bbox] = hits.mean(axis=1)
+        return cov
+
+    def contains_grid(self, lon_mesh: np.ndarray, lat_mesh: np.ndarray) -> np.ndarray:
+        """Vectorized ray-casting point-in-polygon mask over 2D `(LON, LAT)` meshgrids."""
+        ring = self.polygon_lon_lat
+        if len(ring) < 4:
+            return np.zeros(lon_mesh.shape, dtype=bool)
+        xs = np.asarray([p[0] for p in ring], dtype=np.float64)
+        ys = np.asarray([p[1] for p in ring], dtype=np.float64)
+        inside = np.zeros(lon_mesh.shape, dtype=bool)
+        in_bbox = (
+            (lon_mesh >= float(xs.min()))
+            & (lon_mesh <= float(xs.max()))
+            & (lat_mesh >= float(ys.min()))
+            & (lat_mesh <= float(ys.max()))
+        )
+        if not np.any(in_bbox):
+            return inside
+        inside[in_bbox] = self._points_in_ring(lon_mesh[in_bbox], lat_mesh[in_bbox])
         return inside
 
 
@@ -519,47 +551,105 @@ class BiDirectionalSearchResult:
         }
 
 
+class _MetricFloorGaussianKDE(gaussian_kde):
+    """Deterministic 2D Gaussian KDE with analytical cos(lat)-scaled metric covariance floor."""
+
+    def __init__(self, dataset: np.ndarray, floor_cov: np.ndarray, bw_scale: float = 1.20) -> None:
+        self._floor_cov = np.asarray(floor_cov, dtype=np.float64)
+        self._bw_scale = float(bw_scale)
+        super().__init__(dataset)
+
+    def _compute_covariance(self) -> None:
+        self.factor = self.covariance_factor() * self._bw_scale
+        if self.d > 1 and self.n > 1:
+            raw_cov = np.atleast_2d(np.cov(self.dataset, rowvar=True, bias=False, aweights=self.weights))
+            raw_cov = np.where(np.isfinite(raw_cov), raw_cov, 0.0)
+        else:
+            raw_cov = np.zeros((self.d, self.d), dtype=np.float64)
+        self.covariance = raw_cov * (self.factor ** 2) + self._floor_cov
+        self.cho_cov = np.linalg.cholesky(self.covariance).astype(np.float64)
+        self.log_det = float(2.0 * np.log(np.diag(self.cho_cov * np.sqrt(2.0 * np.pi))).sum())
+
+
 def _safe_gaussian_kde(
     lons: np.ndarray,
     lats: np.ndarray,
     floor_std_deg: float = 0.035,
     bw_scale: float = 1.20,
 ) -> gaussian_kde:
-    """Build a calibrated 2D Gaussian KDE incorporating bathymetric grid & archival uncertainty floor.
+    """Build a deterministic 2D Gaussian KDE with an isotropic metric-space covariance floor.
 
-    When particles collapse onto a narrow 1-pixel ETOPO1 reef ridge, raw sample covariance becomes
-    severely under-dispersed. Adding the physical measurement/grid covariance floor (~3.8 km,
-    reflecting 1-arc-min ETOPO1 resolution + unmodeled mesoscale shear) ensures properly calibrated
-    50%/80%/95% HPD containment contours.
+    Scales longitude variance floor by ``1 / cos^2(mean_lat)`` so 1-arc-min bathymetry and mesoscale
+    shear floor is isotropic in physical meters, without shifting MAP peaks via random finite draws.
     """
-    pts = np.vstack([lons, lats])
-    rng = np.random.default_rng(0)
-    # Convolve particle cloud with physical grid/forcing floor variance via Gaussian jitter
-    pts_cal = pts + rng.normal(0.0, floor_std_deg, size=pts.shape)
-    try:
-        kde = gaussian_kde(pts_cal)
-        kde.set_bandwidth(kde.factor * bw_scale)
-        return kde
-    except np.linalg.LinAlgError:
-        pts_cal = pts + rng.normal(0.0, floor_std_deg * 2.0, size=pts.shape)
-        kde = gaussian_kde(pts_cal)
-        kde.set_bandwidth(kde.factor * bw_scale)
-        return kde
+    lon_arr = np.asarray(lons, dtype=np.float64)
+    lat_arr = np.asarray(lats, dtype=np.float64)
+    pts = np.vstack([lon_arr, lat_arr])
+    cos_ref = max(0.10, math.cos(math.radians(float(np.mean(lat_arr)))))
+    floor_lon_deg = float(floor_std_deg) / cos_ref
+    floor_cov = np.diag([floor_lon_deg * floor_lon_deg, float(floor_std_deg) * float(floor_std_deg)])
+    return _MetricFloorGaussianKDE(pts, floor_cov=floor_cov, bw_scale=bw_scale)
 
 
-def _hpd_area_and_threshold(prob_grid: np.ndarray, cell_area_km2: float, level: float) -> Tuple[float, float]:
+def _hpd_area_and_threshold(
+    prob_grid: np.ndarray,
+    cell_area_km2: Union[float, np.ndarray],
+    level: float,
+) -> Tuple[float, float]:
     """Compute Highest Posterior Density (HPD) threshold and cumulative area (km^2) for probability mass `level`."""
-    flat = prob_grid.ravel()
+    flat = np.asarray(prob_grid, dtype=np.float64).ravel()
     total = float(flat.sum())
     if total <= 0.0:
         return 0.0, 0.0
     norm = flat / total
-    order = np.argsort(norm)[::-1]
+    if np.ndim(cell_area_km2) == 0:
+        a_scalar = max(1e-9, float(cell_area_km2))
+        order = np.argsort(norm)[::-1]
+        csum = np.cumsum(norm[order])
+        k = min(int(np.searchsorted(csum, level)) + 1, len(order))
+        threshold = float(norm[order[k - 1]])
+        return float(k * a_scalar), threshold
+
+    area_flat = np.maximum(1e-9, np.asarray(cell_area_km2, dtype=np.float64).ravel())
+    areal_rho = norm / area_flat
+    order = np.argsort(areal_rho)[::-1]
     csum = np.cumsum(norm[order])
-    k = int(np.searchsorted(csum, level)) + 1
-    k = min(k, len(order))
+    k = min(int(np.searchsorted(csum, level)) + 1, len(order))
+    chosen = order[:k]
+    area_sum = float(np.sum(area_flat[chosen]))
+    # Return normalized-mass threshold equivalent at the boundary cell for contour extraction
     threshold = float(norm[order[k - 1]])
-    return k * cell_area_km2, threshold
+    return area_sum, threshold
+
+
+def _point_in_ring_lon_lat(lon: float, lat: float, ring: Sequence[Sequence[float]]) -> bool:
+    inside = False
+    n = len(ring)
+    for i in range(n - 1):
+        x1, y1 = float(ring[i][0]), float(ring[i][1])
+        x2, y2 = float(ring[i + 1][0]), float(ring[i + 1][1])
+        if (y1 > lat) != (y2 > lat):
+            dy = (y2 - y1) if abs(y2 - y1) > 1e-15 else 1e-15
+            x_int = (x2 - x1) * (lat - y1) / dy + x1
+            if lon < x_int:
+                inside = not inside
+    return inside
+
+
+def point_in_hpd_polygons(
+    lat: float,
+    lon: float,
+    polygons: Sequence[Sequence[Sequence[Sequence[float]]]],
+) -> bool:
+    """Test whether `(lat, lon)` lies inside any RFC 7946 HPD polygon `[exterior, hole1, ...]`."""
+    for poly_rings in polygons:
+        if not poly_rings:
+            continue
+        if _point_in_ring_lon_lat(lon, lat, poly_rings[0]):
+            in_hole = any(_point_in_ring_lon_lat(lon, lat, hole) for hole in poly_rings[1:])
+            if not in_hole:
+                return True
+    return False
 
 
 def extract_hpd_contour_polygons(
@@ -618,8 +708,9 @@ def compute_kde_joint_closure(
     inverse_check_fn: Optional[Callable[[np.ndarray, np.ndarray], np.ndarray]] = None,
     inverse_check_weight: float = 0.35,
     negative_surveys: Optional[Sequence[NegativeSurveyZone]] = None,
+    marine_mask_fn: Optional[Callable[[np.ndarray, np.ndarray], np.ndarray]] = None,
 ) -> KDEClosureResult:
-    """Compute Bayesian 2D KDE joint posterior P_joint(x) ∝ P_fwd(x) · P_check(x)^alpha · P_bwd(x)^gamma."""
+    """Compute Bayesian 2D KDE joint posterior with symmetric marine masking and normalized LKP opinion pooling."""
     f_lat = np.asarray(fwd_lats, dtype=np.float64)
     f_lon = np.asarray(fwd_lons, dtype=np.float64)
     has_bwd = bwd_lats is not None and bwd_lons is not None and len(bwd_lats) >= 3
@@ -642,28 +733,44 @@ def compute_kde_joint_closure(
     LON, LAT = np.meshgrid(lon_grid, lat_grid)
     eval_pts = np.vstack([LON.ravel(), LAT.ravel()])
 
-    kde_f = _safe_gaussian_kde(f_lon, f_lat)
-    p_f = kde_f(eval_pts).reshape(LAT.shape)
-    p_f_norm = p_f / max(1e-30, float(p_f.sum()))
-
-    ref_lat = float(np.mean(all_lat))
+    # Per-row spherical Jacobian cell area (km^2)
     dlat_km = abs(float(lat_grid[1] - lat_grid[0])) * (METERS_PER_DEGREE_LAT / 1000.0)
-    dlon_km = abs(float(lon_grid[1] - lon_grid[0])) * (
-        METERS_PER_DEGREE_LAT * max(0.05, math.cos(math.radians(ref_lat))) / 1000.0
-    )
-    cell_area_km2 = max(1e-6, dlat_km * dlon_km)
-    fwd_area_95, _ = _hpd_area_and_threshold(p_f_norm, cell_area_km2, 0.95)
+    dlon_eq_km = abs(float(lon_grid[1] - lon_grid[0])) * (METERS_PER_DEGREE_LAT / 1000.0)
+    cos_rows = np.maximum(0.05, np.cos(np.radians(lat_grid)))[:, None]
+    cell_area_grid = np.maximum(1e-6, (dlat_km * dlon_eq_km) * np.broadcast_to(cos_rows, LAT.shape))
+
+    marine_mask: Optional[np.ndarray] = None
+    if marine_mask_fn is not None:
+        m_raw = np.asarray(marine_mask_fn(lat_grid, lon_grid), dtype=bool)
+        if m_raw.shape == LAT.shape and np.any(m_raw):
+            marine_mask = m_raw
+
+    def _apply_marine_and_area_mass(areal_dens: np.ndarray) -> np.ndarray:
+        # Convert areal density f(lon, lat) into cell probability mass f * cos(lat), masked symmetrically to ocean
+        mass = np.maximum(areal_dens, 0.0) * cos_rows
+        if marine_mask is not None:
+            masked = np.where(marine_mask, mass, 0.0)
+            if float(masked.sum()) > 1e-30:
+                mass = masked
+        return mass / max(1e-30, float(mass.sum()))
+
+    kde_f = _safe_gaussian_kde(f_lon, f_lat)
+    p_f_norm = _apply_marine_and_area_mass(kde_f(eval_pts).reshape(LAT.shape))
+    fwd_area_95, fwd_thr_95 = _hpd_area_and_threshold(p_f_norm, cell_area_grid, 0.95)
 
     p_cur = p_f_norm.copy()
     inv_applied = False
-    if inverse_check_fn is not None and inverse_check_weight > 0.0:
+    w_pool = min(0.95, max(0.0, float(inverse_check_weight)))
+    if inverse_check_fn is not None and w_pool > 0.0:
         p_chk = inverse_check_fn(lat_grid, lon_grid)
         if p_chk is not None and p_chk.shape == p_cur.shape:
-            p_chk_norm = np.maximum(p_chk, 1e-18)
-            p_chk_norm = p_chk_norm / max(1e-30, float(p_chk_norm.sum()))
-            # Only apply closed-loop check if overlap with forward cloud is non-trivial
+            p_chk_norm = _apply_marine_and_area_mass(p_chk)
+            # Both p_f and p_chk condition on the SAME LKP & forcing: combine via normalized logarithmic opinion pool
+            # P_pool ∝ P_fwd^(1 - w) * P_chk^w (exponents sum to 1.0 -> zero artificial variance shrinkage)
             if float(np.sum(np.sqrt(p_cur * p_chk_norm))) >= 0.05:
-                fused = p_cur * np.power(p_chk_norm, inverse_check_weight)
+                fused = np.power(np.maximum(p_cur, 0.0), 1.0 - w_pool) * np.power(np.maximum(p_chk_norm, 0.0), w_pool)
+                if marine_mask is not None:
+                    fused = np.where(marine_mask, fused, 0.0)
                 fsum = float(fused.sum())
                 if fsum > 1e-30:
                     p_cur = fused / fsum
@@ -671,41 +778,44 @@ def compute_kde_joint_closure(
 
     if has_bwd:
         kde_b = _safe_gaussian_kde(b_lon, b_lat)
-        p_b = kde_b(eval_pts).reshape(LAT.shape)
-        p_b_norm = p_b / max(1e-30, float(p_b.sum()))
-        bwd_area_95, _ = _hpd_area_and_threshold(p_b_norm, cell_area_km2, 0.95)
+        p_b_norm = _apply_marine_and_area_mass(kde_b(eval_pts).reshape(LAT.shape))
+        bwd_area_95, _ = _hpd_area_and_threshold(p_b_norm, cell_area_grid, 0.95)
         bhatt_coeff = float(np.sum(np.sqrt(p_cur * p_b_norm)))
+        # Independent downstream observation multiplies posterior likelihood
         p_joint_raw = p_cur * np.power(np.maximum(p_b_norm, 1e-30), 0.45)
+        if marine_mask is not None:
+            p_joint_raw = np.where(marine_mask, p_joint_raw, 0.0)
         joint_sum = float(p_joint_raw.sum())
         has_overlap = bhatt_coeff >= 0.02 and joint_sum > 1e-18
         p_joint = (p_joint_raw / joint_sum) if has_overlap else p_cur
     else:
         bwd_area_95 = 0.0
-        has_overlap = inv_applied
+        has_overlap = False
         p_joint = p_cur
 
     neg_applied = 0
     if negative_surveys:
         p_surv = p_joint.copy()
         for surv in negative_surveys:
-            mask_s = surv.contains_grid(LON, LAT)
-            if np.any(mask_s):
+            cov_s = surv.coverage_grid(LON, LAT, subsamples=5)
+            if np.any(cov_s > 0.0):
                 p_det = min(0.99, max(0.0, float(surv.detection_probability)))
-                p_surv = p_surv * np.where(mask_s, 1.0 - p_det, 1.0)
+                p_surv = p_surv * (1.0 - cov_s * p_det)
                 neg_applied += 1
         surv_sum = float(p_surv.sum())
         if neg_applied > 0 and surv_sum > 1e-30:
             p_joint = p_surv / surv_sum
 
-    area_50, thr_50 = _hpd_area_and_threshold(p_joint, cell_area_km2, 0.50)
-    area_80, thr_80 = _hpd_area_and_threshold(p_joint, cell_area_km2, 0.80)
-    area_95, thr_95 = _hpd_area_and_threshold(p_joint, cell_area_km2, 0.95)
+    area_50, thr_50 = _hpd_area_and_threshold(p_joint, cell_area_grid, 0.50)
+    area_80, thr_80 = _hpd_area_and_threshold(p_joint, cell_area_grid, 0.80)
+    area_95, thr_95 = _hpd_area_and_threshold(p_joint, cell_area_grid, 0.95)
 
     polys_50 = extract_hpd_contour_polygons(lon_grid, lat_grid, p_joint, thr_50)
     polys_80 = extract_hpd_contour_polygons(lon_grid, lat_grid, p_joint, thr_80)
     polys_95 = extract_hpd_contour_polygons(lon_grid, lat_grid, p_joint, thr_95)
+    fwd_polys_95 = extract_hpd_contour_polygons(lon_grid, lat_grid, p_f_norm, fwd_thr_95)
 
-    max_idx = int(np.argmax(p_joint))
+    max_idx = int(np.argmax(p_joint / cell_area_grid))
     map_r, map_c = np.unravel_index(max_idx, p_joint.shape)
     map_lat = float(LAT[map_r, map_c])
     map_lon = float(LON[map_r, map_c])
@@ -728,25 +838,28 @@ def compute_kde_joint_closure(
     sample_lons = LON.ravel()[chosen].tolist()
 
     closure_sar_pct = (
-        max(0.0, (1.0 - (area_95 / max(1e-6, fwd_area_95))) * 100.0) if (has_overlap or inv_applied) else 0.0
+        max(0.0, (1.0 - (area_95 / max(1e-6, fwd_area_95))) * 100.0)
+        if (has_overlap or neg_applied > 0)
+        else 0.0
     )
 
     in_50 = in_80 = in_95 = None
     if true_lat is not None and true_lon is not None:
-        if (
-            lat_grid[0] <= true_lat <= lat_grid[-1]
-            and lon_grid[0] <= true_lon <= lon_grid[-1]
-        ):
+        in_50 = point_in_hpd_polygons(true_lat, true_lon, polys_50)
+        in_80 = point_in_hpd_polygons(true_lat, true_lon, polys_80)
+        in_95 = point_in_hpd_polygons(true_lat, true_lon, polys_95)
+        if not in_95 and (lat_grid[0] <= true_lat <= lat_grid[-1] and lon_grid[0] <= true_lon <= lon_grid[-1]):
             ri = int(np.argmin(np.abs(lat_grid - true_lat)))
             ci = int(np.argmin(np.abs(lon_grid - true_lon)))
             val = float(p_joint[ri, ci])
-            in_50 = val >= thr_50
-            in_80 = val >= thr_80
-            in_95 = val >= thr_95
-        else:
-            in_50 = in_80 = in_95 = False
+            if val >= thr_95:
+                in_95 = True
+            if val >= thr_80:
+                in_80 = True
+            if val >= thr_50:
+                in_50 = True
 
-    return KDEClosureResult(
+    res_closure = KDEClosureResult(
         has_overlap=has_overlap,
         map_centroid_lat=map_lat,
         map_centroid_lon=map_lon,
@@ -773,6 +886,14 @@ def compute_kde_joint_closure(
         inverse_check_applied=inv_applied,
         negative_surveys_applied=neg_applied,
     )
+    if true_lat is not None and true_lon is not None:
+        fwd_hit = point_in_hpd_polygons(true_lat, true_lon, fwd_polys_95)
+        if not fwd_hit and (lat_grid[0] <= true_lat <= lat_grid[-1] and lon_grid[0] <= true_lon <= lon_grid[-1]):
+            ri = int(np.argmin(np.abs(lat_grid - true_lat)))
+            ci = int(np.argmin(np.abs(lon_grid - true_lon)))
+            fwd_hit = bool(float(p_f_norm[ri, ci]) >= fwd_thr_95)
+        res_closure._forward_contained_in_95 = fwd_hit  # type: ignore[attr-defined]
+    return res_closure
 
 
 def run_pinn_ode_reverse_check(
@@ -785,6 +906,7 @@ def run_pinn_ode_reverse_check(
     env: EnvironmentalConditions,
     steps: int = 12,
     train_iters: int = 15,
+    time_offset_hours: float = 0.0,
 ) -> Dict[str, float]:
     """Fit a lightweight continuous PINN-ODE reverse trajectory enforcing div(V)=0 and V <= V_max."""
     torch.manual_seed(42)
@@ -803,8 +925,9 @@ def run_pinn_ode_reverse_check(
     x0 = torch.tensor([[0.0, 0.0]], dtype=torch.float32)
     mid_lat = 0.5 * (start_lat + end_lat)
     mid_lon = 0.5 * (start_lon + end_lon)
-    t_mid_h = 0.5 * duration_hours
+    t_mid_h = max(0.0, float(time_offset_hours)) + 0.5 * duration_hours
 
+    u_syn_mid, v_syn_mid, syn_hs_mid, syn_tp_mid, syn_wdir_mid, _ = env.sample_synoptic_wind_and_waves(t_mid_h)
     if env.active_cyclone is not None:
         u_cyc, v_cyc, _ = env.sample_cyclone_wind(mid_lat, mid_lon, elapsed_hours=t_mid_h)
         cyc_spd = math.hypot(u_cyc, v_cyc)
@@ -813,17 +936,17 @@ def run_pinn_ode_reverse_check(
         )
         if eye_mid is not None:
             u_wind_mid, v_wind_mid = blend_cyclone_and_ambient_wind(
-                env.u10_wind_m_s, env.v10_wind_m_s, u_cyc, v_cyc, eye_mid[0], eye_mid[1]
+                u_syn_mid, v_syn_mid, u_cyc, v_cyc, eye_mid[0], eye_mid[1]
             )
         else:
-            u_wind_mid, v_wind_mid = env.u10_wind_m_s, env.v10_wind_m_s
+            u_wind_mid, v_wind_mid = u_syn_mid, v_syn_mid
     else:
-        u_wind_mid, v_wind_mid = env.u10_wind_m_s, env.v10_wind_m_s
+        u_wind_mid, v_wind_mid = u_syn_mid, v_syn_mid
         cyc_spd = 0.0
 
     wspd_mid = math.hypot(u_wind_mid, v_wind_mid)
-    hs_mid = env.wave_height_hs_m
-    tp_mid = env.wave_period_tp_s
+    hs_mid = syn_hs_mid
+    tp_mid = syn_tp_mid
     if env.active_cyclone is not None and wspd_mid > 15.0:
         hs_mid = max(hs_mid, min(14.5, 0.22 * wspd_mid))
         tp_mid = max(tp_mid, min(15.0, 4.4 * (hs_mid**0.42)))
@@ -834,7 +957,7 @@ def run_pinn_ode_reverse_check(
         mid_lon,
         u_curr_mid,
         v_curr_mid,
-        is_surface_exposed=1,
+        is_surface_exposed=0,
         active_cyclone_wind_ms=cyc_spd,
     )
     _, u_tide_mid, v_tide_mid = env.sample_tides(mid_lat, mid_lon, elapsed_hours=t_mid_h)
@@ -846,9 +969,12 @@ def run_pinn_ode_reverse_check(
         latitude_deg=mid_lat,
         include_ekman=True,
         current_includes_clim_ekman=env.current_includes_clim_ekman,
+        current_includes_synoptic_ekman=env.current_includes_synoptic_ekman,
     )
 
-    if env.active_cyclone is None and env.wave_direction_deg is not None:
+    if env.active_cyclone is None and syn_wdir_mid is not None:
+        wdir_pinn = syn_wdir_mid
+    elif env.active_cyclone is None and env.wave_direction_deg is not None:
         wdir_pinn = env.wave_direction_deg
     else:
         _, wdir_pinn = wind_speed_and_direction(u_wind_mid, v_wind_mid)
@@ -1193,7 +1319,10 @@ class BiDirectionalSearchEngine:
             if self.use_daily_eddy_currents and era_ctx.use_daily_eddy_currents and loss_date_iso:
                 eddy_patch = get_cached_eddy_provider().get_patch(lkp_lat, lkp_lon, loss_date_iso)
                 if eddy_patch is not None:
-                    curr_src, hycom_3d = eddy_patch.to_surface_and_3d_grids()
+                    curr_src, hycom_3d = eddy_patch.to_surface_and_3d_grids(
+                        fallback_surface_grid=curr_src if isinstance(curr_src, OceanCurrentGrid) else None,
+                        fallback_3d_grid=hycom_3d,
+                    )
                     curr_label = eddy_patch.source
             if not getattr(curr_src, "eddy_resolved", False) and era_ctx.use_meander_ensemble:
                 use_meander = True
@@ -1268,6 +1397,7 @@ class BiDirectionalSearchEngine:
             deep_current_u_m_s=deep_current_u_m_s,
             deep_current_v_m_s=deep_current_v_m_s,
             loss_year=year,
+            loss_date_iso=loss_date_iso,
             enable_paleoclimate=self.enable_paleoclimate,
             enable_meander_ensemble=use_meander,
             subdaily_wind_series=subdaily_series,
@@ -1310,15 +1440,43 @@ class BiDirectionalSearchEngine:
             ]
             total_w = sum(max(1e-4, float(h.weight)) for h in hyp_specs)
             merged_particles = []
+            hyp_envs: Dict[str, EnvironmentalConditions] = {}
+            hyp_psych_summaries: List[Tuple[float, Dict[str, Any]]] = []
             pid_offset = 0
             for h_idx, hyp in enumerate(hyp_specs):
                 w_norm = max(1e-4, float(hyp.weight)) / total_w
                 n_part = max(8, int(round(w_norm * self.num_particles)))
+                hu = hyp.u10_wind_m_s if hyp.u10_wind_m_s is not None else u10_wind_m_s
+                hv = hyp.v10_wind_m_s if hyp.v10_wind_m_s is not None else v10_wind_m_s
+                h_subdaily = env.subdaily_wind_series
+                if h_subdaily is not None and (abs(hu - u10_wind_m_s) > 1e-3 or abs(hv - v10_wind_m_s) > 1e-3):
+                    du_h = hu - u10_wind_m_s
+                    dv_h = hv - v10_wind_m_s
+                    adj_hu = [u + du_h for u in h_subdaily.u10_m_s]
+                    adj_hv = [v + dv_h for v in h_subdaily.v10_m_s]
+                    hs_h, tp_h, dir_h, cr_h = _compute_directional_swell_and_wind_sea(
+                        h_subdaily.hours, adj_hu, adj_hv
+                    )
+                    h_subdaily = SubdailyWindWaveSeries(
+                        source=f"{h_subdaily.source}+hyp_{hyp.hypothesis_id}",
+                        lat=h_subdaily.lat,
+                        lon=h_subdaily.lon,
+                        date_iso=h_subdaily.date_iso,
+                        hours=h_subdaily.hours,
+                        u10_m_s=tuple(adj_hu),
+                        v10_m_s=tuple(adj_hv),
+                        hs_m=tuple(hs_h),
+                        tp_s=tuple(tp_h),
+                        wave_dir_to_deg=tuple(dir_h),
+                        cross_sea_angle_deg=tuple(cr_h),
+                    )
                 h_env = replace(
                     env,
-                    u10_wind_m_s=hyp.u10_wind_m_s if hyp.u10_wind_m_s is not None else u10_wind_m_s,
-                    v10_wind_m_s=hyp.v10_wind_m_s if hyp.v10_wind_m_s is not None else v10_wind_m_s,
+                    u10_wind_m_s=hu,
+                    v10_wind_m_s=hv,
+                    subdaily_wind_series=h_subdaily,
                 )
+                hyp_envs[hyp.hypothesis_id] = h_env
                 h_sim = ForwardDriftSimulator(
                     profile=profile,
                     prior=hyp.prior if hyp.prior is not None else prior,
@@ -1338,16 +1496,34 @@ class BiDirectionalSearchEngine:
                     ),
                     env=h_env,
                 )
+                if h_res.psychology_summary is not None:
+                    hyp_psych_summaries.append((w_norm, h_res.psychology_summary))
                 for p in h_res.particles:
                     p.particle_id = pid_offset
                     p.terminal_info["hypothesis_id"] = hyp.hypothesis_id
                     pid_offset += 1
                     merged_particles.append(p)
+
+            agg_psych: Optional[Dict[str, Any]] = None
+            if hyp_psych_summaries:
+                base_ps = dict(hyp_psych_summaries[0][1])
+                base_ps["mean_final_stamina"] = round(
+                    sum(w * float(ps.get("mean_final_stamina", 0.5)) for w, ps in hyp_psych_summaries), 3
+                )
+                base_ps["coastal_surprise_pct"] = round(
+                    sum(w * float(ps.get("coastal_surprise_pct", 0.0)) for w, ps in hyp_psych_summaries), 1
+                )
+                base_ps["intentional_beaching_pct"] = round(
+                    sum(w * float(ps.get("intentional_beaching_pct", 0.0)) for w, ps in hyp_psych_summaries), 1
+                )
+                agg_psych = base_ps
+
             fwd_res = ForwardSimulationResult(
                 particles=merged_particles,
                 profile=profile,
                 simulation_duration_hours=drift_duration_hours,
                 dt_seconds=self.dt_seconds,
+                psychology_summary=agg_psych,
             )
 
         grounded_n = len(fwd_res.grounded_particles)
@@ -1489,8 +1665,12 @@ class BiDirectionalSearchEngine:
                     bwd_seafloor_lats.append(la)
                     bwd_seafloor_lons.append(lo)
 
-            # C7.4: Intersect forward terminal wreck sites against backtracked clue origin (never pickup site)
-            box_inter = bwd_res.compute_intersection(fwd_res, target_stage="downstream_to_wreck")
+            # C7.4: Intersect forward terminal wreck sites against time-sampled 3D backtracked clue origins
+            box_inter = bwd_res.compute_intersection(
+                fwd_res,
+                target_stage="downstream_to_wreck",
+                bwd_coords_override=(bwd_seafloor_lats, bwd_seafloor_lons),
+            )
 
         # 3b. Unified 2D Gaussian KDE Closure: Forward x Closed-Loop Inverse Check x Downstream Clue Backtracking
         prior_std_m = (prior.spatial_prior_std_nmi * 1852.0) if prior is not None else 5556.0
@@ -1542,13 +1722,27 @@ class BiDirectionalSearchEngine:
                             ),
                             u_wind=h.u10_wind_m_s if h.u10_wind_m_s is not None else u10_wind_m_s,
                             v_wind=h.v10_wind_m_s if h.v10_wind_m_s is not None else v10_wind_m_s,
-                            env=env,
+                            env=hyp_envs.get(h.hypothesis_id, env),
                             prior_std_m=h_std_m,
                         )
                         sc_norm = sc / max(1e-30, float(sc.sum()))
                         acc = (wn * sc_norm) if acc is None else (acc + wn * sc_norm)
                     assert acc is not None
                     return acc
+
+        marine_mask_fn: Optional[Callable[[np.ndarray, np.ndarray], np.ndarray]] = None
+        if bathy_src is not None or coast_mask is not None:
+            def marine_mask_fn(glat: np.ndarray, glon: np.ndarray) -> np.ndarray:
+                m = np.ones((len(glat), len(glon)), dtype=bool)
+                for ri_m, la_m in enumerate(glat):
+                    la_f = float(la_m)
+                    for ci_m, lo_m in enumerate(glon):
+                        lo_f = float(lo_m)
+                        if coast_mask is not None and coast_mask.is_land(la_f, lo_f):
+                            m[ri_m, ci_m] = False
+                        elif bathy_src is not None and float(env.sample_water_depth(la_f, lo_f)) <= -1.0:
+                            m[ri_m, ci_m] = False
+                return m
 
         kde_closure = compute_kde_joint_closure(
             fwd_lats=fwd_lats,
@@ -1561,10 +1755,13 @@ class BiDirectionalSearchEngine:
             inverse_check_fn=inv_check_fn,
             inverse_check_weight=0.35,
             negative_surveys=negative_surveys,
+            marine_mask_fn=marine_mask_fn,
         )
 
-        # Always use apples-to-apples calibrated KDE HPD areas & smooth contours
+        # Always use apples-to-apples calibrated KDE HPD areas, contours, and containment
         fwd_area_95 = kde_closure.forward_area_95_km2
+        if hasattr(kde_closure, "_forward_contained_in_95"):
+            fwd_in_95 = bool(kde_closure._forward_contained_in_95)
         _, fwd_sar_pct = compute_search_area_reduction(
             naive_uncertainty_radius_nmi=naive_uncertainty_radius_nmi,
             model_area_95_km2=fwd_area_95,
@@ -1585,14 +1782,17 @@ class BiDirectionalSearchEngine:
             )
 
         if downstream_evidence is not None and self.run_pinn_check:
+            pinn_end_lat = float(np.mean(bwd_sps_lats)) if bwd_sps_lats else final_map_lat
+            pinn_end_lon = float(np.mean(bwd_sps_lons)) if bwd_sps_lons else final_map_lon
             pinn_diag = run_pinn_ode_reverse_check(
                 profile=bwd_profile,
                 start_lat=downstream_evidence.lat,
                 start_lon=downstream_evidence.lon,
-                end_lat=final_map_lat,
-                end_lon=final_map_lon,
+                end_lat=pinn_end_lat,
+                end_lon=pinn_end_lon,
                 duration_hours=max(0.5, downstream_evidence.hours_after_sink),
                 env=env,
+                time_offset_hours=max(0.0, drift_duration_hours),
             )
 
         # 4. Mode 2 Forensic Round-Trip Calibration (for known wrecks: seafloor -> SPS -> reconstructed LKP)

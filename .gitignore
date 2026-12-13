@@ -25,6 +25,9 @@ wheels/
 venv/
 .venv/
 env/
+.env
+.env.*
+!.env.example
 .env/
 ENV/
 conda-env/
@@ -55,6 +58,11 @@ Thumbs.db
 # Heavy Datasets & Oceanographic Grids (Do not commit large binary rasters)
 data/raw/*
 !data/raw/.gitkeep
+!data/raw/external/
+data/raw/external/*
+!data/raw/external/agi_colonial_shipwrecks.json
+!data/raw/external/uboat_boem_paired_wrecks.json
+!data/raw/external/boem_deepwater_rov_wrecks.json
 data/interim/*
 data/processed/*
 !data/processed/.gitkeep

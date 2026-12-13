@@ -608,11 +608,11 @@ def build_nb05(nb_dir: Path) -> None:
         _md(r"""
 # 05 — Historical Shipwreck Localization & Missing-Wreck Bi-Directional Search
 
-Coupled **Forward Monte Carlo Drift ∩ Paired-Wreck Inverse Check ∩ Reverse-Time Backtracking** over NOAA ETOPO 2022 30-arc-second bathymetry, Natural Earth 10m vector coastlines, NOAA AOML 0.25° monthly surface currents, HYCOM GLBy0.08 3D multi-depth vertical shear, J2000 date-anchored harmonic shelf tides, time-evolving NOAA IBTrACS (1851–2026) tropical cyclone tracks, the pre-loss foundering survival hazard model (`foundering_model.pkl`), and the 39-wreck provenance-verified paired inverse backtracking model (`inverse_backtracker_model.pkl`, calibrated with all 10 curated benchmarks and 8 blind holdouts withheld) evaluated across three suites:
+Coupled **Forward Monte Carlo Drift ∩ Paired-Wreck Inverse Check ∩ Reverse-Time Backtracking** over NOAA ETOPO 2022 30-arc-second bathymetry, Natural Earth 10m vector coastlines, NOAA AOML 0.25° monthly surface currents, HYCOM GLBy0.08 3D multi-depth vertical shear, J2000 date-anchored harmonic shelf tides, time-evolving NOAA IBTrACS (1851–2026) tropical cyclone tracks, the pre-loss foundering survival hazard model (`foundering_model.json`), and the 78-wreck provenance-verified paired inverse backtracking model (`inverse_backtracker_model.json`, calibrated on 55 wrecks with all 10 curated benchmarks and 13 blind holdouts withheld) evaluated across three suites:
 
-1. **10 Documented Caribbean & Western Atlantic Shipwrecks (1622–2015):** Spanning shallow coral reefs (4–17 m) to abyssal plains (4,600 m), verifying bathymetric reef grounding, 3D water-column descent, continuous `PhysicsInformedNeuralODE` kinematic reverse-path checks, closed-loop inverse verification ($P_{\text{check}}(\text{LKP} \mid x_{\text{cand}})$), and non-rectangular 50%/80%/95% HPD contour polygons.
-2. **8 Strictly Blind Out-of-Sample NOAA AWOIS Holdout Wrecks:** High-precision hydrographically surveyed AWOIS LKP pairs withheld from inverse calibration, forced strictly with date-specific ERA5 winds and uniform non-tuned priors (zero downstream debris clues).
-3. **6 Undiscovered Historical Shipwreck Projections (`cases/missing/<case_id>/dossier.yaml`):** Auditable YAML dossiers (*SS Marine Sulphur Queen*, *1715 Fleet Unfound Consort*, *USS Cyclops*, *USS Sea Hawk*, *HMS Atalanta*, and *SS Sylvia L. Ossa*) exported to HPD GeoJSON polygons and an interactive Leaflet HTML atlas.
+1. **10 Documented Caribbean & Western Atlantic Shipwrecks (1622–2015):** Spanning shallow coral reefs (4–17 m) to abyssal plains (4,600 m), verifying bathymetric reef grounding, 3D water-column descent, continuous `PhysicsInformedNeuralODE` kinematic reverse-path checks, closed-loop normalized LKP opinion pooling ($P_{\text{fwd}}^{1-w} P_{\text{check}}^w$), and non-rectangular 50%/80%/95% HPD contour polygons.
+2. **13 Strictly Blind Out-of-Sample NOAA AWOIS Holdout Wrecks:** High-precision hydrographically surveyed AWOIS LKP & SPS pairs withheld from inverse calibration, forced strictly with date-specific ERA5/ERA5-Wave winds and uniform non-tuned priors (zero downstream debris clues).
+3. **12 Undiscovered Historical Shipwreck Projections (`cases/missing/<case_id>/dossier.yaml`):** Auditable YAML dossiers (*SS Marine Sulphur Queen*, *1715 Fleet Unfound Consort*, *USS Cyclops*, *USS Sea Hawk*, *HMS Atalanta*, *SS Sylvia L. Ossa*, and six colonial/19th-century losses) exported to HPD GeoJSON polygons and an interactive Leaflet HTML atlas.
 """),
         _code("""
 import json
@@ -656,7 +656,7 @@ runner = HistoricalBenchmarkRunner(
     enable_tides=True,
     run_pinn_check=True,
 )
-inv_model = InverseBacktrackModel.load(REPO_ROOT / "data/processed/inverse_backtracker_model.pkl")
+inv_model = InverseBacktrackModel.load(REPO_ROOT / "data/processed/inverse_backtracker_model.json")
 print(
     f"Loaded bathymetry ({bathy_path.name}): {etopo_grid.depth_matrix_m.shape} | "
     f"NOAA AOML currents: {current_grid.u_m_s.shape} | "
@@ -747,7 +747,7 @@ axes[0].legend(fontsize=8.5)
 
 axes[1].barh(x + w / 2, summary_df["fwd_sar_pct"], height=w, color="#ff9f1c", label="Forward-Only SAR (%)")
 axes[1].barh(x - w / 2, summary_df["final_sar_pct"], height=w, color="#2a9d8f", label="Bi-Directional Joint SAR (%)")
-axes[1].axvline(85.0, color="crimson", ls="--", lw=1.2, label="85% SAR Reference")
+axes[1].axvline(80.0, color="crimson", ls="--", lw=1.2, label="80% SAR Reference")
 axes[1].set_yticks(x)
 axes[1].set_yticklabels([""] * len(summary_df))
 axes[1].invert_yaxis()
@@ -855,7 +855,7 @@ plt.show()
 """),
         _md("""
 ## 4. Missing Historical Shipwreck Search Projections (`cases/missing/<case_id>/dossier.yaml`)
-Applying the coupled forward + paired-wreck inverse-check + downstream backtracking engine across all six curated missing-wreck YAML dossiers:
+Applying the coupled forward + paired-wreck inverse-check + downstream backtracking engine across all twelve curated missing-wreck YAML dossiers:
 
 1. ***SS Marine Sulphur Queen* (Feb 1963):** Western Florida Straits winter gale ∩ USCG Key West debris recovery.
 2. ***1715 Spanish Plate Fleet Unfound Consort* (*Nieves / El Ciervo*, July 1715):** Archival hurricane surge ∩ Sebastian Inlet shore landings.
@@ -876,9 +876,15 @@ display(missing_df[[
     "final_map_lat", "final_map_lon",
 ]])
 
-fig, axes = plt.subplots(2, 3, figsize=(17, 10.5))
-for ax, (key, res) in zip(axes.ravel(), missing_results.items(), strict=True):
+n_missing = len(missing_results)
+ncols = 3
+nrows = max(1, (n_missing + ncols - 1) // ncols)
+fig, axes = plt.subplots(nrows, ncols, figsize=(17, 5.2 * nrows))
+flat_axes = np.atleast_1d(axes).ravel()
+for ax, (_key, res) in zip(flat_axes, missing_results.items(), strict=False):
     plot_search_case(ax, res, etopo_grid, curr_grid=current_grid, show_gt=False)
+for extra_ax in flat_axes[n_missing:]:
+    extra_ax.set_visible(False)
 plt.tight_layout()
 plt.show()
 
@@ -888,8 +894,8 @@ out_atlas = render_search_map_html(missing_results, REPO_ROOT / "data/processed/
 print(f"Exported missing-wreck search polygons -> {out_missing.name} & interactive atlas -> {out_atlas.name}")
 """),
         _md(r"""
-## 5. Strictly Blind Out-of-Sample NOAA AWOIS Holdout Benchmark (`N = 8`)
-Eight high-precision hydrographically surveyed NOAA AWOIS `LKP <-> surveyed resting site` wrecks (`benchmark_role = "blind_holdout"`) are strictly excluded when fitting `InverseBacktrackModel` and evaluated with uniform non-tuned priors (Tier-2 4 nmi std, narrative drift window, zero downstream debris clues) and date-specific ERA5 winds.
+## 5. Strictly Blind Out-of-Sample NOAA AWOIS Holdout Benchmark (`N = 13`)
+Thirteen high-precision hydrographically surveyed NOAA AWOIS `LKP / SPS <-> surveyed resting site` wrecks (`benchmark_role = "blind_holdout"`) are strictly excluded when fitting `InverseBacktrackModel` and evaluated with uniform non-tuned priors (zero downstream debris clues) and date-specific ERA5 / ERA5-Wave winds.
 """),
         _code("""
 from src.utils.geo import haversine_distance_m

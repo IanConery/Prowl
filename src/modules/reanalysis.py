@@ -186,6 +186,8 @@ def _compute_directional_swell_and_wind_sea(
     sea_y = 0.0
     swell_x = 0.0
     swell_y = 0.0
+    e_sea_scalar = 0.0
+    e_sw_scalar = 0.0
 
     for idx, (h_cur, u, v) in enumerate(zip(hours, u_series, v_series, strict=True)):
         wspd = math.hypot(u, v)
@@ -195,13 +197,17 @@ def _compute_directional_swell_and_wind_sea(
         else:
             ux, uy = -1.0, 0.0
 
-        # Wave momentum vector magnitude proportional to Hs^2 along wind-to direction
-        eq_x = (hs_eq ** 2) * ux
-        eq_y = (hs_eq ** 2) * uy
+        # Scalar wave energy (~ Hs^2) is strictly additive under opposing wave trains,
+        # while directional wave momentum vector tracks mean propagation azimuth & crossed-sea spread.
+        e_eq = hs_eq ** 2
+        eq_x = e_eq * ux
+        eq_y = e_eq * uy
 
         if idx == 0:
             sea_x, sea_y = eq_x, eq_y
             swell_x, swell_y = eq_x, eq_y
+            e_sea_scalar = e_eq
+            e_sw_scalar = e_eq
         else:
             dt_h = max(0.25, float(h_cur - hours[idx - 1]))
             a_sea = 1.0 - math.exp(-dt_h / tau_sea_h)
@@ -210,11 +216,15 @@ def _compute_directional_swell_and_wind_sea(
             sea_y += a_sea * (eq_y - sea_y)
             swell_x += a_sw * (eq_x - swell_x)
             swell_y += a_sw * (eq_y - swell_y)
+            e_sea_scalar += a_sea * (e_eq - e_sea_scalar)
+            e_sw_scalar += a_sw * (e_eq - e_sw_scalar)
 
-        e_sea = math.hypot(sea_x, sea_y)
-        e_sw = math.hypot(swell_x, swell_y)
-        hs_sea = math.sqrt(max(0.04, e_sea))
-        hs_sw = math.sqrt(max(0.04, e_sw))
+        vec_sea = math.hypot(sea_x, sea_y)
+        vec_sw = math.hypot(swell_x, swell_y)
+        e_sea = max(0.04, e_sea_scalar, vec_sea)
+        e_sw = max(0.04, e_sw_scalar, vec_sw)
+        hs_sea = math.sqrt(e_sea)
+        hs_sw = math.sqrt(e_sw)
 
         # Partition combined significant wave height across active wind-sea and longer-period swell
         hs_tot = min(13.5, max(0.35, math.sqrt(0.62 * (hs_sea ** 2) + 0.38 * (hs_sw ** 2))))
@@ -227,14 +237,34 @@ def _compute_directional_swell_and_wind_sea(
         tot_y = 0.62 * sea_y + 0.38 * swell_y
         if math.hypot(tot_x, tot_y) > 1e-6:
             wdir = (math.degrees(math.atan2(tot_x, tot_y)) + 360.0) % 360.0
+        elif vec_sea > 1e-6:
+            wdir = (math.degrees(math.atan2(sea_x, sea_y)) + 360.0) % 360.0
         else:
             wdir = 270.0
 
-        if e_sea > 0.05 and e_sw > 0.05:
-            cos_ang = max(-1.0, min(1.0, (sea_x * swell_x + sea_y * swell_y) / (e_sea * e_sw)))
-            cross_deg = math.degrees(math.acos(cos_ang))
+        # Crossed-sea angle combines vector divergence between wind-sea & swell, active wind vs swell,
+        # and internal directional spread when opposing wave trains cancel net vector momentum.
+        if vec_sea > 0.02 and vec_sw > 0.02:
+            cos_ang = max(-1.0, min(1.0, (sea_x * swell_x + sea_y * swell_y) / (vec_sea * vec_sw)))
+            vec_cross_deg = math.degrees(math.acos(cos_ang))
+        elif e_sea_scalar > 0.05 and e_sw_scalar > 0.05 and (vec_sw < 0.25 * e_sw_scalar):
+            vec_cross_deg = 180.0
         else:
-            cross_deg = 0.0
+            vec_cross_deg = 0.0
+
+        wind_vs_swell_deg = 0.0
+        if wspd > 4.0 and vec_sw > 0.15:
+            cos_ws = max(-1.0, min(1.0, (ux * swell_x + uy * swell_y) / vec_sw))
+            wind_vs_swell_deg = math.degrees(math.acos(cos_ws))
+
+        sea_directional_spread_deg = 180.0 * max(0.0, 1.0 - min(1.0, vec_sea / max(1e-6, e_sea)))
+        sw_directional_spread_deg = 180.0 * max(0.0, 1.0 - min(1.0, vec_sw / max(1e-6, e_sw)))
+        cross_deg = max(
+            vec_cross_deg,
+            wind_vs_swell_deg,
+            sea_directional_spread_deg if e_sea_scalar > 0.25 else 0.0,
+            sw_directional_spread_deg if e_sw_scalar > 0.25 else 0.0,
+        )
 
         hs_out.append(round(hs_tot, 2))
         tp_out.append(round(tp_tot, 2))
@@ -535,9 +565,9 @@ class HistoricalReanalysisProvider:
                 e_weights = [max(0.01, w[0] ** 2) for w in matched_waves]
                 e_sum = sum(e_weights)
                 hs = round(math.sqrt(sum(e_weights) / len(e_weights)), 2)
-                tp = round(sum(ew * w[1] for ew, w in zip(e_weights, matched_waves)) / e_sum, 2)
-                sx = sum(ew * math.sin(math.radians(w[2])) for ew, w in zip(e_weights, matched_waves))
-                cy = sum(ew * math.cos(math.radians(w[2])) for ew, w in zip(e_weights, matched_waves))
+                tp = round(sum(ew * w[1] for ew, w in zip(e_weights, matched_waves, strict=False)) / e_sum, 2)
+                sx = sum(ew * math.sin(math.radians(w[2])) for ew, w in zip(e_weights, matched_waves, strict=False))
+                cy = sum(ew * math.cos(math.radians(w[2])) for ew, w in zip(e_weights, matched_waves, strict=False))
                 wdir = round((math.degrees(math.atan2(sx, cy)) + 360.0) % 360.0, 1)
                 src_tag = f"era5_open_meteo+era5_wave:{d_str}"
             else:

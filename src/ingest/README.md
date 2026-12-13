@@ -6,7 +6,7 @@ This package converts historical shipwreck sources—local corpus entries, encyc
 
 ## 1. Canonical YAML Case Dossiers (`dossier.py`)
 
-`WreckCaseDossier` defines the human-auditable schema used across `cases/benchmarks/*.yaml` (10 documented validation losses) and `cases/missing/<case_id>/dossier.yaml` (6 self-contained unfound target folders, resolved via `discover_dossiers` and `resolve_dossier_path`):
+`WreckCaseDossier` defines the human-auditable schema used across `cases/benchmarks/*.yaml` (10 documented validation losses) and `cases/missing/<case_id>/dossier.yaml` (12 self-contained unfound target folders, resolved via `discover_dossiers` and `resolve_dossier_path`):
 * **`VesselDimensionsSpec`**: Parameterizes hull length, beam, draft, freeboard, superstructure or rig height, solidity, displacement mass, hull material, mast count, and rig type (with optional `preset_name` base profile and explicit dimension overrides).
 * **`LKPSpec`**: Records Last Known Position (LKP) or Surface Point of Sink (SPS) coordinates, archival credibility tier (`1`–`3`), provenance label, $1\sigma$ spatial/temporal uncertainty (with optional anisotropic `lat_std_nmi`, `lon_std_nmi`, and dead-reckoning current bias offsets), naive circular search radius, drift window, and initial structural damage fraction.
 * **`EnvironmentSpec`**: Captures 10 m wind components, surface and deep ocean currents, wave height/period, water depth, and optional pre-1851 parametric `ArchivalStormSpec` vortices.

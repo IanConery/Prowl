@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     # OpenAI-compatible LLM host configuration (e.g., local llama-server / vLLM / Ollama)
     llm_host_url: str = "http://localhost:8080/v1"
     llm_api_key: Optional[str] = None
+    research_model_name: str = "qwen3.6"
     parser_model_name: str = "qwen3.6"
     llm_timeout_seconds: float = 30.0
 

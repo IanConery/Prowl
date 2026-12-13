@@ -59,4 +59,4 @@ To avoid $N=1$ sample sparsity across obscure archival designations (*nao*, *urc
 ## 4. Core Files
 
 * [`vessel_class.py`](vessel_class.py): Immutable `VesselProfile` dataclass, physical parameter validation, windage geometry properties (`above_water_windage_area_m2`, `below_water_lateral_area_m2`, `windage_ratio`, `slenderness_ratio`, `physics_leeway_slope()`), `RigType` enum, and `MacroArchetype` enum.
-* [`presets.py`](presets.py): Calibrated vessel instances (`SPANISH_GALLEON_1620`, `BERMUDA_SLOOP_1710`, `MODERN_CONTAINER_2015`, etc.), `profile_from_masts_and_rig(...)`, and `profile_from_physical_dimensions(...)`.
+* [`presets.py`](presets.py): Calibrated vessel instances (`SPANISH_GALLEON_1620`, `BERMUDA_SLOOP_1710`, `IRON_MAIL_STEAMER_1867`, `ARCHETYPE_COASTAL_POWERED`, `FLOATING_DEBRIS_PROFILE`, `MODERN_CONTAINER_2015`, etc.), `profile_from_masts_and_rig(...)`, and `profile_from_physical_dimensions(...)`.

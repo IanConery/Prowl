@@ -106,6 +106,7 @@ class EnvironmentalConditions:
     deep_current_u_m_s: float = 0.05
     deep_current_v_m_s: float = -0.02
     loss_year: Optional[int] = None
+    loss_date_iso: Optional[str] = None
     enable_paleoclimate: bool = True
     enable_meander_ensemble: bool = False
     subdaily_wind_series: Optional[Any] = None
@@ -114,6 +115,11 @@ class EnvironmentalConditions:
     def current_includes_clim_ekman(self) -> bool:
         """True when current_source embeds climatological Ekman transport (e.g. AOML drifters)."""
         return bool(getattr(self.current_source, "includes_climatological_ekman", False))
+
+    @property
+    def current_includes_synoptic_ekman(self) -> bool:
+        """True when current_source already embeds wind-forced daily synoptic Ekman shear (e.g. 0 m HYCOM)."""
+        return bool(getattr(self.current_source, "includes_full_synoptic_ekman", False))
 
     def sample_water_depth(self, lat: float, lon: float) -> float:
         """Sample local water depth in meters (<= 0 indicates dry land), adjusted for historical sea level."""
@@ -430,12 +436,16 @@ class ForwardSimulationResult:
         return json.dumps(self.to_geojson(), indent=indent)
 
     def compute_probability_density_grid(
-        self, grid_resolution_deg: float = 0.02
+        self,
+        grid_resolution_deg: float = 0.02,
+        per_sq_km: bool = False,
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Generate a 2D probability density histogram of terminal wreck positions.
+        """Generate a cos(lat)-corrected 2D probability density grid of terminal wreck positions.
 
         Args:
             grid_resolution_deg: Spatial bin size in degrees (default ~2 km).
+            per_sq_km: If True, return physical areal probability density in km^-2 (so sum(rho * area_km2) == 1).
+                If False (default), weight bins by 1/cos(lat) spherical cell-area Jacobian and normalize to sum to 1.
 
         Returns:
             Tuple of (lat_bins, lon_bins, normalized_density_matrix).
@@ -455,9 +465,19 @@ class ForwardSimulationResult:
         lon_bins = np.arange(lon_min, lon_max + grid_resolution_deg, grid_resolution_deg)
 
         hist, _, _ = np.histogram2d(lats, lons, bins=[lat_bins, lon_bins])
-        total = np.sum(hist)
-        density = hist / total if total > 0 else hist
-        return lat_bins, lon_bins, density
+        total = float(np.sum(hist))
+        if total <= 0.0:
+            return lat_bins, lon_bins, hist
+
+        lat_centers = 0.5 * (lat_bins[:-1] + lat_bins[1:])
+        cos_rows = np.maximum(0.05, np.cos(np.radians(lat_centers)))[:, None]
+        dlat_km = grid_resolution_deg * (METERS_PER_DEGREE_LAT / 1000.0)
+        cell_area_km2 = (dlat_km * dlat_km) * cos_rows
+        areal_density = (hist / total) / np.maximum(1e-9, cell_area_km2)
+        if per_sq_km:
+            return lat_bins, lon_bins, areal_density
+        norm_sum = float(np.sum(areal_density))
+        return lat_bins, lon_bins, (areal_density / norm_sum if norm_sum > 0.0 else hist / total)
 
 
 class ForwardDriftSimulator:
@@ -677,11 +697,13 @@ class ForwardDriftSimulator:
                 particle.is_dismasted = True
                 particle.mast_remaining_fraction = 0.38
 
-        # 3. Outer-Shelf Emergency Anchor Dragging (12–28 m coastal approach before total steerage loss)
+        # 3. Outer-Shelf Emergency Anchor Dragging (12–28 m coastal approach before total steerage loss).
+        # When CaptainPsychologyEngine is active, anchor deployment is governed explicitly by CLUB_HAUL_ANCHOR_STAND.
         if self.enable_crew_behavior and not particle.anchor_cable_parted:
             eff_draft = self.profile.effective_draft_at_flooding(particle.flooding_fraction)
             if (
-                not particle.is_dragging_anchor
+                self.psych_engine is None
+                and not particle.is_dragging_anchor
                 and particle.state != ParticleState.DERELICT_DEAD_DRIFT
                 and max(6.0, 1.4 * eff_draft) <= local_depth_m <= 20.0
                 and wind_speed >= 18.0
@@ -742,7 +764,7 @@ class ForwardDriftSimulator:
             lon=lon,
             u_clim=u_geo,
             v_clim=v_geo,
-            is_surface_exposed=1,
+            is_surface_exposed=0,
             active_cyclone_wind_ms=cyc_wspd,
         )
         tide_h, u_tide, v_tide = env.sample_tides(lat, lon, elapsed_hours=elapsed_hours)
@@ -754,6 +776,7 @@ class ForwardDriftSimulator:
             latitude_deg=lat,
             include_ekman=True,
             current_includes_clim_ekman=env.current_includes_clim_ekman,
+            current_includes_synoptic_ekman=env.current_includes_synoptic_ekman,
         )
 
         u_leeway, v_leeway = self._compute_leeway_vector(u_wind_pert, v_wind_pert, particle)
@@ -777,6 +800,8 @@ class ForwardDriftSimulator:
                 profile=self.profile,
                 damage_fraction=dmg_frac,
                 depth_sampler=depth_fn,
+                year=env.loss_year,
+                coastline_mask=env.coastline_mask,
             )
         vx_tot = u_curr + u_stokes + u_leeway + u_tactical
         vy_tot = v_curr + v_stokes + v_leeway + v_tactical
@@ -880,6 +905,19 @@ class ForwardDriftSimulator:
                     if env.active_cyclone is not None and wind_speed > 15.0:
                         hs_est_p = max(hs_est_p, min(14.5, 0.22 * wind_speed))
                     loc_d_p = max(0.0, float(env.sample_water_depth(p.lat, p.lon)))
+                    start_utc_h: Optional[float] = None
+                    if env.loss_date_iso:
+                        s_iso = env.loss_date_iso.strip()
+                        if len(s_iso) >= 13 and (" " in s_iso or "T" in s_iso):
+                            try:
+                                import datetime as _dt
+
+                                _pdt = _dt.datetime.fromisoformat(s_iso.replace("Z", "+00:00"))
+                                if _pdt.tzinfo is not None:
+                                    _pdt = _pdt.astimezone(_dt.timezone.utc)
+                                start_utc_h = _pdt.hour + _pdt.minute / 60.0
+                            except ValueError:
+                                start_utc_h = None
                     p_mod = self.psych_engine.step_particle_psychology(
                         particle=p,
                         dt_seconds=dt_step,
@@ -891,6 +929,8 @@ class ForwardDriftSimulator:
                         wave_height_hs_m=hs_est_p,
                         true_local_depth_m=loc_d_p,
                         depth_sampler=env.sample_water_depth if env.bathymetry_source is not None else None,
+                        coastline_mask=env.coastline_mask,
+                        start_utc_hour=start_utc_h,
                     )
                     psych_tac_override = (p_mod["u_tactical"], p_mod["v_tactical"])
                     psych_flood_mult = p_mod["flood_mult"]
@@ -958,7 +998,7 @@ class ForwardDriftSimulator:
 
                 dx_m = vx_mid * dt_step
                 dy_m = vy_mid * dt_step
-                d_lat, d_lon = meters_to_lat_lon_offsets(dx_m, dy_m, p.lat)
+                d_lat, d_lon = meters_to_lat_lon_offsets(dx_m, dy_m, mid_lat)
                 next_lat = p.lat + d_lat
                 next_lon = p.lon + d_lon
 
@@ -984,7 +1024,7 @@ class ForwardDriftSimulator:
                             p.lat, p.lon, chk_lat, chk_lon
                         )
                     if ge.is_grounded or land_hit_pt is not None:
-                        if land_hit_pt is not None and not ge.is_grounded:
+                        if land_hit_pt is not None:
                             p.lat, p.lon = land_hit_pt
                         else:
                             p.lat, p.lon = chk_lat, chk_lon
@@ -1036,24 +1076,47 @@ class ForwardDriftSimulator:
                     else (0.55 if self.profile.cargo_density_class == "light_buoyant" else 1.0)
                 )
                 if self.survival_model is not None:
+                    from src.models.foundering import format_vessel_subtype
+
                     macro_val = getattr(self.profile.macro_archetype, "value", str(self.profile.macro_archetype))
+                    subtype_key = format_vessel_subtype(
+                        macro_val, loss_year=env.loss_year, is_modern=bool(self.profile.is_modern)
+                    )
                     effective_freeboard = self.profile.effective_freeboard_at_flooding(p.flooding_fraction) * (
                         p.buoyancy_factor / 0.35
                     )
-                    step_hazard = self.survival_model.predict_instantaneous_hazard(
-                        hs_m=hs,
-                        tp_s=tp,
-                        wind_speed_ms=wind_speed,
-                        freeboard_m=effective_freeboard,
-                        cumulative_stress=p.cumulative_stress,
-                        vessel_subtype=self.profile.class_name,
-                        macro_archetype=macro_val,
-                        dt_seconds=dt_step,
-                    )
-                    # Convert casualty-conditioned loss hazard into open-water progressive-flooding transition
+                    dt_h_step = max(1e-6, dt_step / 3600.0)
+                    if hasattr(self.survival_model, "predict_hourly_hazard_rate"):
+                        hourly_rate = float(
+                            self.survival_model.predict_hourly_hazard_rate(
+                                hs_m=hs,
+                                tp_s=tp,
+                                wind_speed_ms=wind_speed,
+                                freeboard_m=effective_freeboard,
+                                cumulative_stress=p.cumulative_stress,
+                                vessel_subtype=subtype_key,
+                                macro_archetype=macro_val,
+                            )
+                        )
+                    else:
+                        step_hazard = float(
+                            self.survival_model.predict_instantaneous_hazard(
+                                hs_m=hs,
+                                tp_s=tp,
+                                wind_speed_ms=wind_speed,
+                                freeboard_m=effective_freeboard,
+                                cumulative_stress=p.cumulative_stress,
+                                vessel_subtype=subtype_key,
+                                macro_archetype=macro_val,
+                                dt_seconds=dt_step,
+                            )
+                        )
+                        hourly_rate = -math.log(max(1e-12, 1.0 - min(0.999999, step_hazard))) / dt_h_step
+                    # Scale continuous hourly hazard rate before integrating over dt_step (dt-invariant Poisson step)
                     damage_frac = min(1.0, max(0.0, p.cumulative_stress / max(1.0, p.stress_threshold)))
                     flood_gate = ((damage_frac - 0.42) / 0.58) ** 2 if damage_frac > 0.42 else 0.0
-                    effective_hazard = step_hazard * flood_gate * cargo_founder_mult
+                    eff_hourly_rate = max(0.0, hourly_rate * flood_gate * cargo_founder_mult)
+                    effective_hazard = 1.0 - math.exp(-eff_hourly_rate * dt_h_step)
                     stress_limit = p.stress_threshold / max(0.65, cargo_founder_mult ** 0.5)
                     if self.rng.random() < effective_hazard or p.cumulative_stress >= stress_limit:
                         should_founder = True
@@ -1064,6 +1127,7 @@ class ForwardDriftSimulator:
                         should_founder = True
 
                 if should_founder:
+                    pre_founder_state = p.state
                     p.state = ParticleState.FOUNDERED
                     water_depth = grounding_event.water_depth_m
                     sps_lat_ref = p.lat
@@ -1119,7 +1183,11 @@ class ForwardDriftSimulator:
                     if self.profile.glide_ratio > 0.0:
                         if math.hypot(vx_mid, vy_mid) > 0.05:
                             drift_az = (math.degrees(math.atan2(vx_mid, vy_mid)) + 360.0) % 360.0
-                            axis_az = (drift_az + 180.0) % 360.0 if p.state == ParticleState.HEAVED_TO else drift_az
+                            axis_az = (
+                                (drift_az + 180.0) % 360.0
+                                if pre_founder_state == ParticleState.HEAVED_TO
+                                else drift_az
+                            )
                             glide_hdg = float((axis_az + self.rng.normal(0.0, 52.0)) % 360.0)
                         else:
                             glide_hdg = float(self.rng.uniform(0.0, 360.0))
@@ -1139,9 +1207,15 @@ class ForwardDriftSimulator:
                     p.seafloor_lat = p.lat + d_seafloor_lat
                     p.seafloor_lon = p.lon + d_seafloor_lon
 
-                    # Compute archaeological debris field using bottom current at touchdown site
+                    touchdown_depth = (
+                        max(2.0, float(env.sample_water_depth(p.seafloor_lat, p.seafloor_lon)))
+                        if env.bathymetry_source is not None
+                        else max(2.0, water_depth)
+                    )
+
+                    # Compute archaeological debris field using bottom current at actual touchdown depth & site
                     u_bot, v_bot = env.sample_deep_current_at_depth(
-                        p.seafloor_lat, p.seafloor_lon, max(10.0, water_depth)
+                        p.seafloor_lat, p.seafloor_lon, touchdown_depth
                     )
                     p.debris_field = estimate_debris_field(
                         touchdown_lat=p.seafloor_lat,
@@ -1154,7 +1228,7 @@ class ForwardDriftSimulator:
 
                     p.terminal_info.update({
                         "cause": "dynamic_hull_stress_failure",
-                        "sinking_depth_m": water_depth,
+                        "sinking_depth_m": round(touchdown_depth, 2),
                         "descent_time_seconds": round(descent_time_s, 1),
                         "time_hours": round((current_t + dt_step) / 3600.0, 2),
                         "flooding_fraction": round(p.flooding_fraction, 3),

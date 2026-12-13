@@ -16,7 +16,14 @@ OMEGA_S2 = 2.0 * math.pi / 12.0000000  # Principal solar semidiurnal
 OMEGA_K1 = 2.0 * math.pi / 23.9344696  # Lunar-solar diurnal
 OMEGA_O1 = 2.0 * math.pi / 25.8193417  # Principal lunar diurnal
 
-_J2000_UTC = dt.datetime(2000, 1, 1, 0, 0, 0)
+_J2000_UTC = dt.datetime(2000, 1, 1, 12, 0, 0)
+
+# Astronomical Greenwich equilibrium arguments V_0 (radians) at J2000.0 (2000-01-01T12:00:00Z)
+# Derived from Schureman (1958) / Doodson mean solar (h0 = 280.466 deg) & lunar (s0 = 218.316 deg) longitudes.
+_V0_M2_RAD = math.radians(124.30)
+_V0_S2_RAD = 0.0
+_V0_K1_RAD = math.radians(10.47)
+_V0_O1_RAD = math.radians(113.83)
 
 
 def _sigmoid(x: float) -> float:
@@ -25,7 +32,7 @@ def _sigmoid(x: float) -> float:
 
 
 def compute_tidal_epoch_hours(loss_date_iso: Optional[str]) -> float:
-    """Compute continuous elapsed hours since J2000.0 (2000-01-01T00:00:00Z) from an ISO casualty date.
+    """Compute continuous elapsed hours since J2000.0 (2000-01-01T12:00:00Z) from an ISO casualty date.
 
     When ``loss_date_iso`` contains only a calendar date ``YYYY-MM-DD``, anchors to ``12:00 UTC``
     local midday rather than pinning every historical wreck across 1622-2015 to identical synthetic
@@ -121,10 +128,10 @@ def evaluate_tidal_state(
     phase_lon_rad = math.radians((lon + 75.0) * 1.8)
     phase_lat_rad = math.radians((lat - 20.0) * 1.2)
 
-    p_m2 = OMEGA_M2 * epoch_hours + phase_lon_rad
-    p_s2 = OMEGA_S2 * epoch_hours + phase_lon_rad * 1.04
-    p_k1 = OMEGA_K1 * epoch_hours + phase_lat_rad
-    p_o1 = OMEGA_O1 * epoch_hours + phase_lat_rad * 0.95
+    p_m2 = OMEGA_M2 * epoch_hours + _V0_M2_RAD + phase_lon_rad
+    p_s2 = OMEGA_S2 * epoch_hours + _V0_S2_RAD + phase_lon_rad * 1.04
+    p_k1 = OMEGA_K1 * epoch_hours + _V0_K1_RAD + phase_lat_rad
+    p_o1 = OMEGA_O1 * epoch_hours + _V0_O1_RAD + phase_lat_rad * 0.95
 
     eta_m = (
         a_m2 * math.cos(p_m2)

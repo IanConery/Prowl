@@ -193,17 +193,20 @@ def compute_total_surface_drift_current(
     latitude_deg: float,
     include_ekman: bool = True,
     current_includes_clim_ekman: bool = False,
+    current_includes_synoptic_ekman: bool = False,
 ) -> Tuple[float, float]:
     """Compute total effective surface current combining ocean vectors with Ekman drift.
 
-    When ``current_includes_clim_ekman=True`` (e.g., drifter-derived monthly climatologies
-    such as NOAA AOML GDP), only the anomalous Ekman deflection above steady Caribbean
-    trade-wind climatology is added so steady Ekman transport is not double-counted.
+    When ``current_includes_synoptic_ekman=True`` (e.g., 0.0 m daily wind-forced HYCOM
+    reanalysis), wind-driven surface Ekman shear is already embedded in the hydrodynamic
+    field and is not added again. When ``current_includes_clim_ekman=True`` (e.g.,
+    drifter-derived monthly climatologies such as NOAA AOML GDP), only the anomalous
+    Ekman deflection above steady trade-wind/westerly climatology is added.
     """
     u_tot = u_ocean_geostrophic
     v_tot = v_ocean_geostrophic
 
-    if include_ekman:
+    if include_ekman and not current_includes_synoptic_ekman:
         if current_includes_clim_ekman:
             u_ek, v_ek = compute_anomalous_ekman_velocity(u10_wind, v10_wind, latitude_deg=latitude_deg)
         else:
@@ -232,7 +235,9 @@ class OceanCurrentGrid:
     max_coastal_search_deg: float = 0.75
     coastal_decay_deg: float = 0.28
     includes_climatological_ekman: bool = True
+    includes_full_synoptic_ekman: bool = False
     eddy_resolved: bool = False
+    fallback_grid: Optional["OceanCurrentGrid"] = field(default=None, repr=False)
     _cos_ref: float = field(init=False, repr=False)
     _u_annual: np.ndarray = field(init=False, repr=False)
     _v_annual: np.ndarray = field(init=False, repr=False)
@@ -386,10 +391,14 @@ class OceanCurrentGrid:
             or lon < float(self.lons[0]) - pad
             or lon > float(self.lons[-1]) + pad
         ):
+            if self.fallback_grid is not None:
+                return self.fallback_grid.sample_velocity_and_error(lat=lat, lon=lon, month=month, fallback=fallback)
             return fallback[0], fallback[1], 0.05, 0.05
 
         slice_key, u_2d, v_2d, eu_2d, ev_2d = self._get_slice(month)
         if not np.any(np.isfinite(u_2d) & np.isfinite(v_2d)):
+            if self.fallback_grid is not None:
+                return self.fallback_grid.sample_velocity_and_error(lat=lat, lon=lon, month=month, fallback=fallback)
             return fallback[0], fallback[1], 0.05, 0.05
 
         u_fill, v_fill, eu_fill, ev_fill = self._get_filled_slice(slice_key, u_2d, v_2d, eu_2d, ev_2d)
@@ -420,14 +429,22 @@ class OceanCurrentGrid:
         eu_out = float(w00 * eu_fill[i0, j0] + w01 * eu_fill[i0, j1] + w10 * eu_fill[i1, j0] + w11 * eu_fill[i1, j1])
         ev_out = float(w00 * ev_fill[i0, j0] + w01 * ev_fill[i0, j1] + w10 * ev_fill[i1, j0] + w11 * ev_fill[i1, j1])
 
-        # Smooth cosine blend toward fallback across outer pad margin (no step jump at pad boundary)
+        # Smooth cosine blend toward fallback_grid (or scalar fallback) across outer pad margin
         out_lat = max(0.0, float(self.lats[0]) - lat, lat - float(self.lats[-1]))
         out_lon = max(0.0, float(self.lons[0]) - lon, lon - float(self.lons[-1]))
         out_deg = math.hypot(out_lat, out_lon)
         if out_deg > 0.0 and pad > 0.0:
             w_in = 0.5 * (1.0 + math.cos(math.pi * min(1.0, out_deg / pad)))
-            u_out = w_in * u_out + (1.0 - w_in) * fallback[0]
-            v_out = w_in * v_out + (1.0 - w_in) * fallback[1]
+            if self.fallback_grid is not None:
+                fb_u, fb_v, fb_eu, fb_ev = self.fallback_grid.sample_velocity_and_error(
+                    lat=lat, lon=lon, month=month, fallback=fallback
+                )
+            else:
+                fb_u, fb_v, fb_eu, fb_ev = fallback[0], fallback[1], eu_out, ev_out
+            u_out = w_in * u_out + (1.0 - w_in) * fb_u
+            v_out = w_in * v_out + (1.0 - w_in) * fb_v
+            eu_out = w_in * eu_out + (1.0 - w_in) * fb_eu
+            ev_out = w_in * ev_out + (1.0 - w_in) * fb_ev
         return u_out, v_out, eu_out, ev_out
 
     def sample_eddy_std(
@@ -478,10 +495,12 @@ class OceanCurrent3DGrid:
         lons: np.ndarray,
         u_m_s: np.ndarray,
         v_m_s: np.ndarray,
+        fallback_3d_grid: Optional["OceanCurrent3DGrid"] = None,
     ) -> None:
         self.depths_m = np.asarray(depths_m, dtype=np.float64)
         self.lats = np.asarray(lats, dtype=np.float64)
         self.lons = np.asarray(lons, dtype=np.float64)
+        self.fallback_3d_grid = fallback_3d_grid
         u_arr = np.asarray(u_m_s, dtype=np.float64)
         v_arr = np.asarray(v_m_s, dtype=np.float64)
 
@@ -517,10 +536,19 @@ class OceanCurrent3DGrid:
     ) -> Tuple[float, float]:
         """Trilinearly interpolate (u, v) in m/s at (lat, lon, depth_m)."""
         z = max(0.0, float(depth_m))
+        eff_fb = fallback
+        if self.fallback_3d_grid is not None and (
+            lat < float(self.lats[0])
+            or lat > float(self.lats[-1])
+            or lon < float(self.lons[0])
+            or lon > float(self.lons[-1])
+        ):
+            eff_fb = self.fallback_3d_grid.sample_velocity_at_depth(lat, lon, z, fallback=fallback)
+
         if z <= float(self.depths_m[0]):
-            return self._level_grids[0].sample_velocity_bilinear(lat, lon, fallback=fallback)
+            return self._level_grids[0].sample_velocity_bilinear(lat, lon, fallback=eff_fb)
         if z >= float(self.depths_m[-1]):
-            return self._level_grids[-1].sample_velocity_bilinear(lat, lon, fallback=fallback)
+            return self._level_grids[-1].sample_velocity_bilinear(lat, lon, fallback=eff_fb)
 
         k1 = int(np.searchsorted(self.depths_m, z))
         k1 = min(max(k1, 1), len(self.depths_m) - 1)
@@ -528,7 +556,7 @@ class OceanCurrent3DGrid:
         dz = float(self.depths_m[k1] - self.depths_m[k0])
         wz = (z - float(self.depths_m[k0])) / dz if dz > 0 else 0.0
 
-        u0, v0 = self._level_grids[k0].sample_velocity_bilinear(lat, lon, fallback=fallback)
-        u1, v1 = self._level_grids[k1].sample_velocity_bilinear(lat, lon, fallback=fallback)
+        u0, v0 = self._level_grids[k0].sample_velocity_bilinear(lat, lon, fallback=eff_fb)
+        u1, v1 = self._level_grids[k1].sample_velocity_bilinear(lat, lon, fallback=eff_fb)
         return (1.0 - wz) * u0 + wz * u1, (1.0 - wz) * v0 + wz * v1
 

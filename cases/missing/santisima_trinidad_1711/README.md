@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`23.4033°N, 82.1526°W`** |
-| **Mean Predicted Water Depth** | **`1,315 m`** |
-| **50% Core Search Zone** | **`1,040.9 km²`** |
-| **80% Search Zone** | **`2,267.4 km²`** |
-| **95% Search Zone** | **`4,026.6 km²`** *(down from `13,199.8 km²` naive radius — **`69.5%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`23.3773°N, 82.1499°W`** |
+| **Mean Predicted Water Depth** | **`1,370 m`** |
+| **50% Core Search Zone** | **`1,252.9 km²`** |
+| **80% Search Zone** | **`2,760.2 km²`** |
+| **95% Search Zone** | **`4,911.6 km²`** *(down from `13,199.8 km²` naive radius — **`62.8%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `23.2400°N, 82.0800°W` (Tier 3, `Northern Cuban Straits approach east of Havana`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -57,7 +57,7 @@ Steep carbonate escarpment and bathyal slope (`150–1,100 m`) east of Havana. R
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

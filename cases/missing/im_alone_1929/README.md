@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`25.9280°N, 90.7368°W`** |
+| **Predicted Peak Resting Coordinate (MAP)** | **`25.9398°N, 90.7637°W`** |
 | **Mean Predicted Water Depth** | **`3,379 m`** |
-| **50% Core Search Zone** | **`567.6 km²`** |
-| **80% Search Zone** | **`1,352.4 km²`** |
-| **95% Search Zone** | **`2,608.5 km²`** *(down from `6,206.6 km²` naive radius — **`58.0%` reduction**)* |
+| **50% Core Search Zone** | **`772.5 km²`** |
+| **80% Search Zone** | **`1,806.1 km²`** |
+| **95% Search Zone** | **`3,412.8 km²`** *(down from `6,206.6 km²` naive radius — **`45.0%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `25.9200°N, 90.7500°W` (Tier 2, `Central Gulf of Mexico ~215 miles south of Marsh Island, Louisiana`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -58,7 +58,7 @@ Flat northern Sigsbee / central Gulf abyssal plain (`~3,350–3,450 m`). Despite
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

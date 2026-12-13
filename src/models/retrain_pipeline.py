@@ -13,7 +13,8 @@ import json
 import logging
 import math
 import os
-from typing import Any, Dict, List
+import re
+from typing import Any, Dict, List, Set, Tuple
 import numpy as np
 import pandas as pd
 from sklearn.metrics import brier_score_loss, roc_auc_score
@@ -24,7 +25,13 @@ from src.models.convoy_gnn import (
     train_convoy_gnn,
 )
 from src.models.forward_drift import EnvironmentalConditions
-from src.models.foundering import DynamicFounderingModel
+from src.models.foundering import (
+    DEFAULT_FOUNDERING_MODEL_PATH,
+    DynamicFounderingModel,
+    format_vessel_subtype,
+)
+from src.modules.data_loaders import resolve_data_path
+from src.utils.geo import haversine_distance_m
 from src.profiles.presets import (
     ARCHETYPE_2_MAST_FORE_AFT,
     ARCHETYPE_2_MAST_SQUARE,
@@ -76,6 +83,7 @@ class RetrainingMetrics:
             "censored_test_count": self.censored_test_count,
             "real_env_fraction_pct": round(self.real_env_fraction_pct, 1),
             "sps_backtracked_count": self.sps_backtracked_count,
+            "holdout_roc_auc": round(self.harrell_c_index, 4),
             "harrell_c_index": round(self.harrell_c_index, 4),
             "brier_score": round(self.brier_score, 4),
             "mean_sar_reduction_pct": round(self.mean_sar_reduction_pct, 2),
@@ -112,18 +120,48 @@ def _derive_pre_loss_sea_state(
     return wind, hs, tp, wave_steepness, used_real
 
 
+def _norm_ship_key(name: str) -> str:
+    s = re.sub(r"[^a-z0-9 ]+", " ", str(name or "").lower()).strip()
+    s = re.sub(r"\b(hms|uss|rms|ss|mv|rv|fv|sv|nuestra|senora|de|la|el|the)\b", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _load_withheld_benchmark_exclusions() -> Tuple[Set[str], List[Tuple[int, float, float]]]:
+    """Collect normalized vessel keys and (year, lat, lon) sites of curated_benchmark & blind_holdout wrecks."""
+    names: Set[str] = set()
+    sites: List[Tuple[int, float, float]] = []
+    paired_p = resolve_data_path("data/paired_found_wrecks.json")
+    if paired_p.exists():
+        try:
+            payload = json.loads(paired_p.read_text(encoding="utf-8"))
+            rows = payload.get("records", payload) if isinstance(payload, dict) else payload
+            for r in rows:
+                if str(r.get("benchmark_role", "")) in ("curated_benchmark", "blind_holdout"):
+                    nk = _norm_ship_key(str(r.get("vessel_name", "")))
+                    if len(nk) >= 4:
+                        names.add(nk)
+                    yr = int(r.get("year", 0))
+                    sites.append((yr, float(r["resting_lat"]), float(r["resting_lon"])))
+                    sites.append((yr, float(r["anchor_lat"]), float(r["anchor_lon"])))
+        except Exception:
+            pass
+    return names, sites
+
+
 def extract_features_from_corpus(
     jsonl_path: str = "data/processed/clean_shipwrecks.jsonl",
     geojson_path: str = "data/processed/clean_shipwrecks.geojson",
     rng_seed: int = 42,
+    exclude_benchmarks: bool = True,
 ) -> pd.DataFrame:
     """Convert cleaned & NOAA-enriched shipwreck records into strictly pre-loss empirical hazard features.
 
-    Intentional ``scuttled`` disposals and naval ``combat`` sinkings are excluded so the storm
-    foundering model learns purely from natural/navigational maritime casualties.
+    Intentional ``scuttled`` disposals, naval ``combat`` sinkings, and all ``curated_benchmark`` /
+    ``blind_holdout`` evaluation vessels are excluded to prevent benchmark leakage.
     """
     _ = rng_seed
     records: List[Dict[str, Any]] = []
+    excl_names, excl_sites = _load_withheld_benchmark_exclusions() if exclude_benchmarks else (set(), [])
 
     if os.path.exists(jsonl_path):
         with open(jsonl_path, "r", encoding="utf-8") as f:
@@ -148,9 +186,6 @@ def extract_features_from_corpus(
 
         title = item.get("title") or item.get("vessel_name") or "Unknown"
         arch = str(item.get("macro_archetype") or "3_mast_square")
-        era = str(item.get("era") or "age_of_sail").strip().lower()
-        # Fine subtype pooled toward macro_archetype via BayesianPartialPooler (C4.4)
-        subtype = f"{era}:{arch}"
         profile = map_archetype_to_profile(arch)
 
         yr_raw = item.get("loss_year")
@@ -159,6 +194,23 @@ def extract_features_from_corpus(
             if yr_raw not in (None, "") and not pd.isna(yr_raw)
             else (1940 if arch == "modern_unmasted" else 1820)
         )
+        # Canonical subtype key shared identically with ForwardDriftSimulator & VoyageInterceptEngine
+        subtype = format_vessel_subtype(arch, loss_year=loss_year, is_modern=(arch == "modern_unmasted"))
+
+        lat = item.get("wreck_lat") if item.get("wreck_lat") is not None else item.get("lat")
+        lon = item.get("wreck_lon") if item.get("wreck_lon") is not None else item.get("lon")
+
+        if exclude_benchmarks:
+            nk = _norm_ship_key(str(title))
+            if nk and any((nk == en or (len(en) >= 5 and en in nk)) for en in excl_names):
+                continue
+            if lat is not None and lon is not None and not pd.isna(lat) and not pd.isna(lon):
+                la_f, lo_f = float(lat), float(lon)
+                if any(
+                    abs(loss_year - eyr) <= 1 and haversine_distance_m(la_f, lo_f, ela, elo) <= 5000.0
+                    for eyr, ela, elo in excl_sites
+                ):
+                    continue
 
         ton_raw = item.get("tonnage")
         if ton_raw not in (None, "") and not pd.isna(ton_raw):
@@ -177,8 +229,6 @@ def extract_features_from_corpus(
 
         is_censored = bool(item.get("is_censored_survival", False))
         partition = item.get("partition") or "train"
-        lat = item.get("wreck_lat") if item.get("wreck_lat") is not None else item.get("lat")
-        lon = item.get("wreck_lon") if item.get("wreck_lon") is not None else item.get("lon")
 
         wind, hs, tp, wave_steepness, used_real_noaa = _derive_pre_loss_sea_state(item)
 
@@ -286,7 +336,7 @@ def run_backtrack_for_training_wrecks(
 def retrain_models(
     jsonl_path: str = "data/processed/clean_shipwrecks.jsonl",
     catalog_path: str = "data/processed/clean_shipwrecks.geojson",
-    foundering_out: str = "data/processed/foundering_model.pkl",
+    foundering_out: str = DEFAULT_FOUNDERING_MODEL_PATH,
     gnn_out: str = "data/processed/convoy_gnn.pt",
     metrics_out: str = "data/processed/retraining_metrics.json",
 ) -> RetrainingMetrics:

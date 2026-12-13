@@ -472,8 +472,11 @@ def run_historical_fate_classification(
 def run_noaa_hazard_classification(
     ms_df: pd.DataFrame,
     random_state: int = 42,
+    n_splits: int = 5,
 ) -> Dict[str, Any]:
-    """Classify NOAA S-57 wreck hazard class from ETOPO1 bathymetry and IBTrACS exposure."""
+    """Classify NOAA S-57 wreck hazard class using 1-deg x 1-deg spatial-block out-of-fold evaluation."""
+    from sklearn.model_selection import GroupKFold, StratifiedKFold
+
     df = ms_df[ms_df["noaa_wreck_category"].notna()].copy()
     cat_map = {
         "dangerous_wreck": "dangerous_wreck",
@@ -483,7 +486,7 @@ def run_noaa_hazard_classification(
         "distributed_remains": "non_dangerous_wreck",
     }
     df["hazard_3class"] = df["noaa_wreck_category"].map(cat_map)
-    df = df.dropna(subset=["hazard_3class"]).copy()
+    df = df.dropna(subset=["hazard_3class"]).copy().reset_index(drop=True)
 
     # Purely physical seafloor/storm features (excluding raw lat/lon to prevent spatial memorization)
     num_cols = [
@@ -494,11 +497,39 @@ def run_noaa_hazard_classification(
         "ibtracs_site_max_wind_ms",
     ]
     cat_cols = ["region_subbasin"]
+    feat_cols = num_cols + cat_cols
 
-    train_df = df[df["partition"] == "train"].reset_index(drop=True)
-    test_df = df[df["partition"] == "test"].reset_index(drop=True)
-    X_tr, y_tr = train_df[num_cols + cat_cols], train_df["hazard_3class"].to_numpy()
-    X_te, y_te = test_df[num_cols + cat_cols], test_df["hazard_3class"].to_numpy()
+    train_mask = (df["partition"] == "train").to_numpy()
+    test_mask = (df["partition"] == "test").to_numpy()
+    if not np.any(test_mask):
+        test_mask = ~train_mask if np.any(~train_mask) else np.ones(len(df), dtype=bool)
+    train_df = df[train_mask].reset_index(drop=True)
+    test_df = df[test_mask].reset_index(drop=True)
+    y_all = df["hazard_3class"].to_numpy()
+    y_te = y_all[test_mask]
+
+    classes_order = sorted(np.unique(y_all).tolist())
+    n_classes = len(classes_order)
+    class_to_idx = {c: idx for idx, c in enumerate(classes_order)}
+
+    if "wreck_lat" in df.columns and "wreck_lon" in df.columns:
+        all_blocks = (
+            np.floor(df["wreck_lat"].to_numpy(dtype=np.float64)).astype(int) * 1000
+            + np.floor(df["wreck_lon"].to_numpy(dtype=np.float64)).astype(int)
+        )
+        n_ub = int(len(np.unique(all_blocks)))
+    else:
+        all_blocks = np.zeros(len(df), dtype=int)
+        n_ub = 1
+
+    if n_ub >= 2:
+        outer_splits = list(GroupKFold(n_splits=min(n_splits, n_ub)).split(df, y_all, all_blocks))
+    else:
+        outer_splits = list(
+            StratifiedKFold(n_splits=min(n_splits, max(2, len(df))), shuffle=True, random_state=random_state).split(
+                df, y_all
+            )
+        )
 
     models: List[Tuple[str, Any]] = [
         ("K-Nearest Neighbors (k=15)", KNeighborsClassifier(n_neighbors=15, weights="distance")),
@@ -509,19 +540,30 @@ def run_noaa_hazard_classification(
     ]
 
     rows: List[Dict[str, Any]] = []
-    classes_order = sorted(np.unique(y_tr).tolist())
     best_cm = None
     best_f1 = -1.0
     best_name = ""
 
     for name, clf in models:
-        pipe = Pipeline([("prep", _make_preprocessor(num_cols, cat_cols)), ("clf", clone(clf))])
-        pipe.fit(X_tr, y_tr)
-        pred = pipe.predict(X_te)
-        prob = pipe.predict_proba(X_te)
+        oof_pred = np.empty(len(df), dtype=object)
+        oof_prob = np.zeros((len(df), n_classes), dtype=np.float64)
+        for tr_idx, va_idx in outer_splits:
+            pipe = Pipeline([("prep", _make_preprocessor(num_cols, cat_cols)), ("clf", clone(clf))])
+            pipe.fit(df.iloc[tr_idx][feat_cols], y_all[tr_idx])
+            oof_pred[va_idx] = pipe.predict(df.iloc[va_idx][feat_cols])
+            fold_probs = pipe.predict_proba(df.iloc[va_idx][feat_cols])
+            fold_classes = pipe.named_steps["clf"].classes_
+            for c_pos, c_lbl in enumerate(fold_classes):
+                if c_lbl in class_to_idx:
+                    oof_prob[va_idx, class_to_idx[c_lbl]] = fold_probs[:, c_pos]
+            row_sums = np.maximum(1e-12, oof_prob[va_idx].sum(axis=1, keepdims=True))
+            oof_prob[va_idx] /= row_sums
+
+        pred = oof_pred[test_mask]
+        prob = oof_prob[test_mask]
         f1_m = float(f1_score(y_te, pred, average="macro", zero_division=0))
         try:
-            auc_ovr = float(roc_auc_score(y_te, prob, multi_class="ovr", average="macro", labels=pipe.named_steps["clf"].classes_))
+            auc_ovr = float(roc_auc_score(y_te, prob, multi_class="ovr", average="macro", labels=classes_order))
         except ValueError:
             auc_ovr = float("nan")
         rows.append({

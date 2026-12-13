@@ -132,14 +132,14 @@ class ConvoyBreakdownGNN(nn.Module):
     def __init__(
         self,
         node_dim: int = 6,
-        edge_dim: int = 5,
+        edge_dim: int = 7,
         hidden_dim: int = 32,
     ) -> None:
         """Initialize GNN layers.
 
         Args:
             node_dim: Node feature dimension [lat, lon, wind_spd, wave_hs, dist_cyclone, fleet_density].
-            edge_dim: Edge feature dimension [dist, baseline_hazard, current_spd, headwind_component, storm_intensity].
+            edge_dim: Edge feature dimension [dist, hazard, current_spd, headwind, storm_int, u_wind_norm, v_wind_norm].
             hidden_dim: Hidden dimension size for graph attention layers.
         """
         super().__init__()
@@ -218,14 +218,30 @@ class ConvoyCohesionEvaluator:
         if model is not None:
             self.model = model
         else:
-            self.model = ConvoyBreakdownGNN(node_dim=6, edge_dim=5, hidden_dim=32)
+            torch.manual_seed(42)
+            self.model = ConvoyBreakdownGNN(node_dim=6, edge_dim=7, hidden_dim=32)
             if weights_path:
                 resolved_weights = (
                     weights_path if os.path.exists(weights_path) else str(resolve_data_path(weights_path))
                 )
                 if os.path.exists(resolved_weights):
                     state_dict = torch.load(resolved_weights, map_location="cpu", weights_only=True)
-                    self.model.load_state_dict(state_dict)
+                    try:
+                        self.model.load_state_dict(state_dict)
+                    except RuntimeError:
+                        import logging as _logging
+
+                        _logging.getLogger(__name__).warning(
+                            "ConvoyBreakdownGNN checkpoint %s has legacy feature dimensions; re-initializing.",
+                            resolved_weights,
+                        )
+                else:
+                    import logging as _logging
+
+                    _logging.getLogger(__name__).warning(
+                        "ConvoyBreakdownGNN weights not found at %s; using seeded untrained weights.",
+                        resolved_weights,
+                    )
             self.model.eval()
 
     def build_dynamic_features(
@@ -238,7 +254,9 @@ class ConvoyCohesionEvaluator:
         num_edges = len(self.edge_records)
 
         node_feats = np.zeros((num_nodes, 6), dtype=np.float32)
-        edge_feats = np.zeros((num_edges, 5), dtype=np.float32)
+        edge_dim = int(self.model.detachment_head[0].in_features - 2 * self.model.conv2.out_channels)
+        use_wind_vec = edge_dim >= 7
+        edge_feats = np.zeros((num_edges, 7 if use_wind_vec else 5), dtype=np.float32)
 
         fleet_pos = fleet_positions or {}
 
@@ -303,17 +321,32 @@ class ConvoyCohesionEvaluator:
                     if dist_mid_cyclone <= 600.0
                     else 0.25 * wind_factor
                 )
+                u_w_norm = max(-2.5, min(2.5, u_w / 25.0))
+                v_w_norm = max(-2.5, min(2.5, v_w / 25.0))
             else:
                 headwind_component = 0.0
                 storm_intensity = 0.0
+                u_w_norm = 0.0
+                v_w_norm = 0.0
 
-            edge_feats[e_idx] = [
-                dist_nmi / 1000.0,
-                hazard,
-                curr_spd / 4.0,
-                headwind_component,
-                storm_intensity,
-            ]
+            if use_wind_vec:
+                edge_feats[e_idx] = [
+                    dist_nmi / 1000.0,
+                    hazard,
+                    curr_spd / 4.0,
+                    headwind_component,
+                    storm_intensity,
+                    u_w_norm,
+                    v_w_norm,
+                ]
+            else:
+                edge_feats[e_idx] = [
+                    dist_nmi / 1000.0,
+                    hazard,
+                    curr_spd / 4.0,
+                    headwind_component,
+                    storm_intensity,
+                ]
 
         return torch.tensor(node_feats, dtype=torch.float32), torch.tensor(edge_feats, dtype=torch.float32)
 
@@ -639,6 +672,7 @@ def train_convoy_gnn(
     Trains strictly on historical IBTrACS seasons <= 2010 and evaluates out-of-sample validation loss
     on unseen post-2010 IBTrACS storms (stored on `evaluator.last_val_loss`).
     """
+    torch.manual_seed(42)
     model = evaluator.model
     model.train()
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)

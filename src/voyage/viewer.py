@@ -1,7 +1,9 @@
 """Standalone interactive Leaflet HTML atlas for Zero-LKP port-to-port voyage searches."""
 
+import html as html_lib
 import json
 from pathlib import Path
+import re
 from typing import Any, Dict, Mapping
 
 from src.utils.map_viewer import _rings_to_geojson_geometry
@@ -85,8 +87,8 @@ _VOYAGE_HTML_TEMPLATE = r"""<!DOCTYPE html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>__PAGE_TITLE__</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0b1622; color: #e6edf3; }
@@ -192,7 +194,9 @@ let activeHyp = "combined";
 let currentBounds = null;
 
 function esc(s) {
-  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function fmtCoord(lat, lon) {
   return `${Math.abs(lat).toFixed(3)}&deg;${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(3)}&deg;${lon >= 0 ? "E" : "W"}`;
@@ -350,9 +354,18 @@ def render_voyage_map_html(
 ) -> Path:
     """Render one or more VoyageSearchResult objects to a standalone interactive Leaflet atlas."""
     payload = {k: serialize_voyage_result(k, r) for k, r in results.items()}
-    safe_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
-    safe_title = title.replace("<", "&lt;").replace(">", "&gt;")
-    html = _VOYAGE_HTML_TEMPLATE.replace("__PAGE_TITLE__", safe_title).replace("__CASES_JSON__", safe_json)
+    safe_json = (
+        json.dumps(payload, separators=(",", ":"))
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+    )
+    safe_title = html_lib.escape(title, quote=True)
+    replacements = {
+        "__PAGE_TITLE__": safe_title,
+        "__CASES_JSON__": safe_json,
+    }
+    html = re.sub(r"__(?:PAGE_TITLE|CASES_JSON)__", lambda m: replacements[m.group(0)], _VOYAGE_HTML_TEMPLATE)
 
     out_path = Path(out_html_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -12,16 +12,18 @@ sources:
 vessel:
   preset_name: passenger_steamer_1919
 lkp:
-  lat: 24.4200
-  lon: -82.5200
-  location_description: Southern Florida Straits approach west of Marquesas Keys
+  lat: 24.3600
+  lon: -82.4600
+  location_description: >-
+    Extrapolated pre-storm dead-reckoning approach into Florida Straits from
+    Sept 9, 1919 Morro Castle (Havana) departure signal bound for New Orleans
   anchor_type: lkp
   credibility_tier: 2
-  provenance_type: havana_wireless_dispatch
-  spatial_std_nmi: 3.0
-  temporal_std_hours: 2.5
-  naive_radius_nmi: 22.0
-  drift_duration_hours: 4.5
+  provenance_type: extrapolated_havana_new_orleans_dead_reckoning
+  spatial_std_nmi: 5.5
+  temporal_std_hours: 4.0
+  naive_radius_nmi: 28.0
+  drift_duration_hours: 6.5
   initial_damage_fraction: 0.35
 environment:
   u10_wind_m_s: 2.0
@@ -41,14 +43,7 @@ environment:
     v_max_m_s: 66.9
     p_central_hpa: 927.0
     r_max_km: 27.8
-downstream_evidence:
-  description: >-
-    US Navy submarine chaser SC-203 spotted protruding masts & floating
-    wreckage off Half Moon Shoal
-  lat: 24.64
-  lon: -82.51
-  hours_after_sink: 2.0
-  uncertainty_m: 3500.0
 ground_truth:
   lat: 24.5737
   lon: -82.4939
+  discovery_notes: Half Moon Shoal hydrographic wreck survey (USN Sept 19, 1919 & NOAA AWOIS)

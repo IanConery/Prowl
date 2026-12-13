@@ -1,7 +1,9 @@
 """Standalone interactive Leaflet HTML map viewer for shipwreck search envelopes and multi-wreck atlases."""
 
+import html as html_lib
 import json
 from pathlib import Path
+import re
 from typing import Any, Dict, List, Mapping, Optional
 
 from src.models.validation import CaseBenchmarkResult
@@ -246,8 +248,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>__PAGE_TITLE__</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0b1622; color: #e6edf3; }
@@ -359,7 +361,8 @@ let currentBounds = null;
 
 function esc(s) {
   return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function fmtCoord(lat, lon) {
@@ -554,6 +557,12 @@ function renderCase(key) {
       ${c.negative_surveys.map((s) => `<tr><td>${esc(s.survey_name)}</td><td>P_det=${Math.round(s.detection_probability * 100)}%</td></tr>`).join("")}
     </table>` : "";
 
+  const citeHtml = (c.source_citations && c.source_citations.length > 0) ? `
+    <h2>Archival Citations</h2>
+    <table class="kv">
+      ${c.source_citations.map((sc) => `<tr><td>Tier ${esc(sc.credibility_tier)} (w=${esc(sc.weight)})</td><td>${esc(sc.citation)}</td></tr>`).join("")}
+    </table>` : "";
+
   document.getElementById("caseMeta").innerHTML = `
     <div>
       <span class="badge ${c.is_missing_target ? "badge-missing" : "badge-bench"}">${c.is_missing_target ? "UNFOUND TARGET" : "BENCHMARK"}</span>
@@ -593,6 +602,7 @@ function renderCase(key) {
     </table>
     ${hypHtml}
     ${survHtml}
+    ${citeHtml}
     ${gtHtml}
     ${postHtml}
     <h2>Legend</h2>
@@ -637,9 +647,18 @@ def render_search_map_html(
 ) -> Path:
     """Render one or more CaseBenchmarkResult objects to a standalone interactive Leaflet HTML map."""
     payload = {k: serialize_case_for_map(k, r) for k, r in results.items()}
-    safe_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
-    safe_title = title.replace("<", "&lt;").replace(">", "&gt;")
-    html = _HTML_TEMPLATE.replace("__PAGE_TITLE__", safe_title).replace("__CASES_JSON__", safe_json)
+    safe_json = (
+        json.dumps(payload, separators=(",", ":"))
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+    )
+    safe_title = html_lib.escape(title, quote=True)
+    replacements = {
+        "__PAGE_TITLE__": safe_title,
+        "__CASES_JSON__": safe_json,
+    }
+    html = re.sub(r"__(?:PAGE_TITLE|CASES_JSON)__", lambda m: replacements[m.group(0)], _HTML_TEMPLATE)
 
     out_path = Path(out_html_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

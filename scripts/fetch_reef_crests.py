@@ -64,8 +64,12 @@ def _query_arcgis_geojson(url: str, where: str, max_records: int = 1000) -> List
             "f": "geojson",
         })
         req = urllib.request.Request(f"{url}?{params}", headers={"User-Agent": "smd-drift/1.0"})
+        max_bytes = 32 * 1024 * 1024
         with urllib.request.urlopen(req, timeout=30) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+            raw = resp.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise ValueError(f"ArcGIS reef response exceeded {max_bytes} bytes")
+        payload = json.loads(raw.decode("utf-8"))
         batch = payload.get("features", [])
         if not batch:
             break
@@ -76,14 +80,24 @@ def _query_arcgis_geojson(url: str, where: str, max_records: int = 1000) -> List
     return features
 
 
-def main() -> int:
+def main(argv: List[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Fetch Natural Earth 10m and NOAA ENC S-57 coral reef-crest polygons.")
+    parser.add_argument("--out", type=Path, default=REPO_ROOT / DEFAULT_REEF_CRESTS_PATH, help="Output GeoJSON path.")
+    args = parser.parse_args(argv)
+
     collected: List[Dict[str, Any]] = []
 
     # 1. Natural Earth 10m Basin-Wide Barrier Reefs (Mesoamerican, Bahamas, Cuba, Virgin Islands)
     print(f"Fetching Natural Earth 10m Reefs: {NE_10M_REEFS_URL}")
     req_ne = urllib.request.Request(NE_10M_REEFS_URL, headers={"User-Agent": "smd-drift/1.0"})
+    max_bytes = 32 * 1024 * 1024
     with urllib.request.urlopen(req_ne, timeout=25) as resp:
-        ne_gj = json.loads(resp.read().decode("utf-8"))
+        raw_ne = resp.read(max_bytes + 1)
+    if len(raw_ne) > max_bytes:
+        raise ValueError(f"Natural Earth reef response exceeded {max_bytes} bytes")
+    ne_gj = json.loads(raw_ne.decode("utf-8"))
     ne_kept = 0
     for feat in ne_gj.get("features", []):
         geom = shape(feat["geometry"])
@@ -142,7 +156,7 @@ def main() -> int:
             kept += 1
         print(f"  Fetched {kept:4d} localized reef/shoal polygons from {tag}")
 
-    out_path = REPO_ROOT / DEFAULT_REEF_CRESTS_PATH
+    out_path = args.out
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fc = {
         "type": "FeatureCollection",

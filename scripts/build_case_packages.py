@@ -401,10 +401,12 @@ def _render_case_static_png(
             s=85, marker="^", c="#a855f7", edgecolors="#3b0764", linewidths=1.0, zorder=12,
             label=f"Downstream Clue (+{t.downstream_evidence.hours_after_sink:g} h)",
         )
+    map_lat_hem = "N" if bi.final_map_lat >= 0 else "S"
+    map_lon_hem = "W" if bi.final_map_lon < 0 else "E"
     ax.scatter(
         [bi.final_map_lon], [bi.final_map_lat],
         s=125, marker="D", c="#facc15", edgecolors="#7c2d12", linewidths=1.3, zorder=13,
-        label=f"Predicted Peak ({bi.final_map_lat:.3f}°N, {abs(bi.final_map_lon):.3f}°W)",
+        label=f"Predicted Peak ({abs(bi.final_map_lat):.3f}°{map_lat_hem}, {abs(bi.final_map_lon):.3f}°{map_lon_hem})",
     )
 
     ax.set_title(f"{dossier.vessel_name} ({dossier.year}) — Bi-Directional Seafloor Search Envelope")
@@ -445,7 +447,8 @@ def _build_case_readme(
     lkp_lon_hem = "W" if t.lkp_lon < 0 else "E"
 
     clue_row = (
-        f"`{abs(t.downstream_evidence.lat):.4f}°N, {abs(t.downstream_evidence.lon):.4f}°W` "
+        f"`{abs(t.downstream_evidence.lat):.4f}°{'N' if t.downstream_evidence.lat >= 0 else 'S'}, "
+        f"{abs(t.downstream_evidence.lon):.4f}°{'W' if t.downstream_evidence.lon < 0 else 'E'}` "
         f"(+{t.downstream_evidence.hours_after_sink:g} h — {t.downstream_evidence.description})"
         if t.downstream_evidence is not None
         else "None documented (forward + paired-wreck inverse check)"
@@ -459,9 +462,11 @@ def _build_case_readme(
             f"`{abs(t.lkp_lat):.4f}°{lkp_lat_hem}, {abs(t.lkp_lon):.4f}°{lkp_lon_hem}` | {dossier.lkp.location_description} |"
         ]
         for ah in dossier.alternative_hypotheses:
+            ah_lat_h = "N" if ah.lkp_lat >= 0 else "S"
+            ah_lon_h = "W" if ah.lkp_lon < 0 else "E"
             rows.append(
                 f"| `{ah.hypothesis_id}` | {ah.label} | `{100.0 * ah.weight / tot_w:.1f}%` | "
-                f"`{abs(ah.lkp_lat):.4f}°N, {abs(ah.lkp_lon):.4f}°W` | {ah.source_citation} |"
+                f"`{abs(ah.lkp_lat):.4f}°{ah_lat_h}, {abs(ah.lkp_lon):.4f}°{ah_lon_h}` | {ah.source_citation} |"
             )
         hyp_section = (
             "\n## Weighted Archival Hypotheses\n\n"
@@ -549,9 +554,16 @@ def _build_case_readme(
 """
 
 
-def main() -> int:
-    num_particles = 140
-    seed = 42
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Build self-contained missing-shipwreck folders under cases/missing/.")
+    parser.add_argument("--particles", type=int, default=140, help="Monte Carlo particle count per search case.")
+    parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed.")
+    args = parser.parse_args(argv)
+
+    num_particles = args.particles
+    seed = args.seed
     run_date_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     git_rev = _git_short_rev()
 

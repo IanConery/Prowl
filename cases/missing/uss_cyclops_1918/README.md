@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`19.7793°N, 66.6466°W`** |
-| **Mean Predicted Water Depth** | **`7,711 m`** |
-| **50% Core Search Zone** | **`1,601.5 km²`** |
-| **80% Search Zone** | **`3,756.0 km²`** |
-| **95% Search Zone** | **`7,181.8 km²`** *(down from `38,791.3 km²` naive radius — **`81.5%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`19.7715°N, 66.7125°W`** |
+| **Mean Predicted Water Depth** | **`7,583 m`** |
+| **50% Core Search Zone** | **`2,675.4 km²`** |
+| **80% Search Zone** | **`6,298.1 km²`** |
+| **95% Search Zone** | **`11,608.7 km²`** *(down from `38,791.3 km²` naive radius — **`70.1%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `19.8000°N, 66.2000°W` (Tier 3, `Estimated NNW transit north of Puerto Rico Trench bound for Baltimore`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -41,7 +41,7 @@ Extreme abyssal / trench topography (`5,200–7,800 m`). Requires full-ocean-dep
 | Parameter | Value |
 | :--- | :--- |
 | **Hull Dimensions ($L \times B \times T$)** | `165.2 m × 19.8 m × 8.50 m` (freeboard `4.50 m`) |
-| **Displacement & Material** | `19,360 t` (`steel`, `standard_mixed`) |
+| **Displacement & Material** | `19,360 t` (`steel`, `dense_bullion_ore`) |
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 1546.3\text{ m}^2$, $A_{\text{below}} = 1291.9\text{ m}^2$, $R_w = 1.094$ |
 | **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m03` | Storm: `none` |
@@ -58,7 +58,7 @@ Extreme abyssal / trench topography (`5,200–7,800 m`). Requires full-ocean-dep
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

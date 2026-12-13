@@ -38,6 +38,8 @@ EXTERNAL_FILES = (
     Path("data/raw/external/noaa_enc_wrecks_caribbean.json"),
     Path("data/raw/external/wikidata_caribbean_shipwrecks.json"),
     Path("data/raw/external/osm_wrecks_caribbean.json"),
+)
+CURATED_STATIC_FILES = (
     Path("data/raw/external/agi_colonial_shipwrecks.json"),
     Path("data/raw/external/uboat_boem_paired_wrecks.json"),
     Path("data/raw/external/boem_deepwater_rov_wrecks.json"),
@@ -140,6 +142,7 @@ def build_pipeline_commands(
                 "notebooks/04_drift_and_bathymetry_residual_models.ipynb",
                 "notebooks/05_historical_bidirectional_search.ipynb",
                 "notebooks/06_scenario_weighting_and_fate_classification.ipynb",
+                "notebooks/07_experimental_crew_psychology.ipynb",
             ],
         ))
 
@@ -160,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--with-notebooks",
         action="store_true",
-        help="Also rebuild and execute all six notebooks under notebooks/.",
+        help="Also rebuild and execute all seven notebooks under notebooks/.",
     )
     parser.add_argument(
         "--dry-run",

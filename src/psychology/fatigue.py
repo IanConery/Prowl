@@ -10,6 +10,7 @@ flooding, night/low-visibility watches, and manpower complement size, coupling s
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Optional
 
 
 @dataclass
@@ -30,6 +31,7 @@ def step_crew_fatigue(
     crew_manpower_factor: float,
     is_modern_powered: bool,
     elapsed_hours: float,
+    local_solar_hour: Optional[float] = None,
 ) -> None:
     """Advance crew stamina E_crew(t) over ``dt_hours`` in place."""
     if dt_hours <= 0.0:
@@ -44,8 +46,13 @@ def step_crew_fatigue(
     pump_coeff = 0.022 if is_modern_powered else 0.055
     pump_drain = pump_coeff * max(0.0, flooding_fraction)
 
-    # Approximate 12h diurnal cycle: night watches add low-visibility cognitive strain
-    is_night = ((elapsed_hours % 24.0) >= 12.0) or (wind_speed_ms >= 26.0)
+    # Local solar night (18:00-06:00 local solar time when start UTC & longitude are known, else 12h cycle)
+    if local_solar_hour is not None:
+        h_loc = float(local_solar_hour) % 24.0
+        in_darkness = h_loc >= 18.0 or h_loc < 6.0
+    else:
+        in_darkness = (elapsed_hours % 24.0) >= 12.0
+    is_night = in_darkness or (wind_speed_ms >= 26.0)
     night_drain = 0.008 if is_night else 0.0
 
     manpower = max(0.45, float(crew_manpower_factor))

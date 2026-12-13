@@ -44,14 +44,7 @@ environment:
   water_depth_m: 8.0
   deep_current_u_m_s: 0.08
   deep_current_v_m_s: -0.04
-downstream_evidence:
-  description: >-
-    Crew abandoned sinking hull & rowed to prize vessel near Biscayne inner
-    reef channel
-  lat: 25.51
-  lon: -80.17
-  hours_after_sink: 2.0
-  uncertainty_m: 2500.0
 ground_truth:
   lat: 25.4830
   lon: -80.1318
+  discovery_notes: National Park Service Biscayne National Park (Legare Anchorage) archaeological survey

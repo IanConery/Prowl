@@ -12,13 +12,13 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`24.5175°N, 82.9577°W`** |
-| **Mean Predicted Water Depth** | **`191 m`** |
-| **50% Core Search Zone** | **`687.8 km²`** |
-| **80% Search Zone** | **`1,713.2 km²`** |
-| **95% Search Zone** | **`3,358.9 km²`** *(down from `21,820.1 km²` naive radius — **`84.6%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`24.4853°N, 83.0147°W`** |
+| **Mean Predicted Water Depth** | **`217 m`** |
+| **50% Core Search Zone** | **`970.5 km²`** |
+| **80% Search Zone** | **`2,454.1 km²`** |
+| **95% Search Zone** | **`4,844.8 km²`** *(down from `21,820.1 km²` naive radius — **`77.8%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `24.5500°N, 83.1500°W` (Tier 2, `Western Florida Straits SW of Dry Tortugas (missed Feb 4 12:00 EST radio check-in)`) |
-| **Downstream Surface Clue** | `24.3500°N, 81.9500°W` (+32 h — USCG debris recovery (lifejackets, foghorn, nameplate board, shirt) 12-15 nmi SW of Key West (Feb 20, 1963)) |
+| **Downstream Surface Clue** | `24.3500°N, 81.9500°W` (+36 h — USCG floating debris cluster (lifejackets, foghorn, nameplate board, shirt) recovered 12-15 nmi SW of Key West (Feb 20, 1963; effective ~36 h open-Strait drift window accounting for Tortugas countercurrent retention / delayed release per USCG 1964 MBI analysis)) |
 
 ---
 
@@ -54,7 +54,7 @@ Outer carbonate terrace sloping into the western Florida Straits (`140–400 m`)
 | Parameter | Value |
 | :--- | :--- |
 | **Hull Dimensions ($L \times B \times T$)** | `159.7 m × 20.7 m × 9.20 m` (freeboard `4.90 m`) |
-| **Displacement & Material** | `16,300 t` (`steel`, `standard_mixed`) |
+| **Displacement & Material** | `16,300 t` (`steel`, `dense_bullion_ore`) |
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 1664.1\text{ m}^2$, $A_{\text{below}} = 1351.7\text{ m}^2$, $R_w = 1.110$ |
 | **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m02` | Storm: `none` |
@@ -71,7 +71,7 @@ Outer carbonate terrace sloping into the western Florida Straits (`140–400 m`)
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

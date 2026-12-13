@@ -12,10 +12,14 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Set, Tuple
 import urllib.parse
-import xml.etree.ElementTree as ET
+try:
+    import defusedxml.ElementTree as ET
+except ImportError:  # pragma: no cover
+    import xml.etree.ElementTree as ET  # noqa: S405
 
 import numpy as np
 
+from src.modules.multi_source import is_pacific_side
 from src.profiles.vessel_class import MacroArchetype, RigType
 
 logger = logging.getLogger(__name__)
@@ -297,7 +301,9 @@ class WikiMaritimeExtractor:
         self.max_lon = max_lon
 
     def _in_bounds(self, lat: float, lon: float) -> bool:
-        return self.min_lat <= lat <= self.max_lat and self.min_lon <= lon <= self.max_lon
+        if not (self.min_lat <= lat <= self.max_lat and self.min_lon <= lon <= self.max_lon):
+            return False
+        return not is_pacific_side(lat, lon)
 
     def _strip_trailing_sections(self, text: str) -> str:
         """Trim References/See also/External links sections to prevent citation false positives."""
@@ -436,7 +442,10 @@ class WikiMaritimeExtractor:
 
     def classify_fate_and_survivorship(self, text: str, categories: List[str]) -> Tuple[CasualtyFate, bool]:
         """Classify casualty fate and determine if observation is right-censored (survived/beached)."""
-        corpus = (text[:12000] + " " + " ".join(categories)).lower()
+        cats_lower = " ".join(categories).lower()
+        fate_m = self.SHIP_FATE_LINE_RE.search(text[:6000])
+        fate_clause = fate_m.group(1).lower() if fate_m else ""
+        corpus = (text[:12000] + " " + cats_lower).lower()
 
         # Seismic submerged port (e.g. Port Royal)
         if "submerged" in corpus and ("port royal" in corpus or "earthquake" in corpus):
@@ -446,12 +455,33 @@ class WikiMaritimeExtractor:
         if any(w in corpus for w in ["beached", "run ashore", "driven ashore intentionally", "stranded intentionally"]):
             return CasualtyFate.BEACHED_INTENTIONAL, True
 
-        # Right-censored: Survived damaged (jettisoned cargo, dismasted, made port)
-        if any(w in corpus for w in ["jettisoned", "made port", "towed to port", "refloated", "repaired", "survived the storm", "limped into"]):
+        # Check explicit total-loss indicators in Ship fate line or shipwreck categories
+        is_confirmed_loss = (
+            "shipwreck" in cats_lower
+            or "ships sunk" in cats_lower
+            or bool(
+                re.search(
+                    r"\b(?:sank|sunk|foundered|total loss|lost with all hands|broken up on)\b",
+                    fate_clause or text[:4000].lower(),
+                )
+            )
+        )
+
+        # Reef collision / grounding when vessel was lost on a reef/shoal
+        has_reef_wreck = any(
+            w in corpus for w in ["struck a reef", "grounded on", "wrecked on the reef", "shoal", "breakers"]
+        )
+        if is_confirmed_loss and has_reef_wreck and "refloated" not in fate_clause:
+            return CasualtyFate.GROUNDED_REEF, False
+
+        # Right-censored: Survived damaged (made port, towed, refloated, or survived storm without sinking)
+        strong_survival = any(
+            w in corpus for w in ["made port", "towed to port", "survived the storm", "limped into"]
+        ) or ("refloated" in (fate_clause or text[:3000].lower()) and not is_confirmed_loss)
+        if strong_survival or (not is_confirmed_loss and any(w in corpus for w in ["jettisoned", "repaired"])):
             return CasualtyFate.SURVIVED_DAMAGED, True
 
-        # Reef collision / grounding
-        if any(w in corpus for w in ["struck a reef", "grounded on", "wrecked on the reef", "shoal", "breakers"]):
+        if has_reef_wreck:
             return CasualtyFate.GROUNDED_REEF, False
 
         # Foundered in open / deep water
@@ -651,19 +681,24 @@ class WikiMaritimeExtractor:
         armament_guns = self.extract_armament_guns(body)
         exposure = self.classify_taphonomic_exposure(depth, body, lat, lon)
 
-        # Nationality detection
-        search_lower = search_text[:10000].lower()
+        # Nationality detection: prefer Infobox Ship country, title prefix, and categories before lead prose
+        ib_country_m = re.search(r"\|\s*Ship\s+country\s*=\s*([^\n|]+)", body[:6000], re.IGNORECASE)
+        nat_probe = re.sub(
+            r"\b(?:spanish main|spanish town|spanish-american war|french guiana|british honduras|dutch harbor)\b",
+            " ",
+            f"{title} {cats_str} {ib_country_m.group(1) if ib_country_m else ''} {body[:2500]}".lower(),
+        )
         nationality = None
-        if any(w in search_lower for w in ["spanish", "spain", "armada", "carrera de indias"]):
-            nationality = "Spanish"
-        elif any(w in search_lower for w in ["british", "royal navy", "england", "hms "]):
+        if title_lower.startswith("hms ") or any(w in nat_probe for w in ["royal navy", "british", "united kingdom", "england"]):
             nationality = "British"
-        elif any(w in search_lower for w in ["french", "france"]):
-            nationality = "French"
-        elif any(w in search_lower for w in ["dutch", "netherlands", "voc"]):
-            nationality = "Dutch"
-        elif any(w in search_lower for w in ["american", "united states", "uss "]):
+        elif title_lower.startswith(("uss ", "uscgc ")) or any(w in nat_probe for w in ["united states navy", "american", "united states"]):
             nationality = "American"
+        elif any(w in nat_probe for w in ["spanish", "spain", "armada", "carrera de indias"]):
+            nationality = "Spanish"
+        elif any(w in nat_probe for w in ["french", "france"]):
+            nationality = "French"
+        elif any(w in nat_probe for w in ["dutch", "netherlands", "voc"]):
+            nationality = "Dutch"
 
         wiki_title_slug = urllib.parse.quote(title.replace(" ", "_"))
         wiki_url = f"https://en.wikipedia.org/wiki/{wiki_title_slug}"
@@ -713,11 +748,13 @@ class WikiMaritimeExtractor:
         logger.info(f"Streaming archive from {dump_path} (scan_limit={scan_limit}, max_candidates={limit or 'unlimited'})")
 
         is_xml = dump_path.name.endswith(".xml.bz2") or dump_path.name.endswith(".xml")
+        is_bz2 = dump_path.name.endswith(".bz2")
 
         if is_xml:
             articles_scanned = 0
             pages_scanned = 0
-            with bz2.open(dump_path, "rb") as f:
+            xml_ctx = bz2.open(dump_path, "rb") if is_bz2 else open(dump_path, "rb")
+            with xml_ctx as f:
                 for _event, elem in ET.iterparse(f, events=("end",)):
                     if elem.tag.endswith("page"):
                         pages_scanned += 1
@@ -755,7 +792,8 @@ class WikiMaritimeExtractor:
                                 break
                         elem.clear()
         else:
-            with bz2.open(dump_path, "rt", encoding="utf-8") as f:
+            txt_ctx = bz2.open(dump_path, "rt", encoding="utf-8") if is_bz2 else open(dump_path, "rt", encoding="utf-8")
+            with txt_ctx as f:
                 for idx, line in enumerate(f):
                     if scan_limit and idx >= scan_limit:
                         break

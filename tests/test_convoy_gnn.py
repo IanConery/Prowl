@@ -9,13 +9,14 @@ from src.models.convoy_gnn import (
     load_convoy_network,
     train_convoy_gnn,
 )
+from src.modules.data_loaders import REPO_ROOT
 from src.modules.extreme_event import TropicalCyclone
 
 
 def test_load_convoy_network():
     """Verify loading historical Carrera de Indias navigation network into DiGraph and PyG Data."""
     graph, node_to_idx, edge_records, pyg_data = load_convoy_network(
-        "data/networks/caribbean_convoy_routes.geojson"
+        str(REPO_ROOT / "data/networks/caribbean_convoy_routes.geojson")
     )
 
     assert len(graph.nodes) == 21
@@ -74,7 +75,7 @@ def test_dynamic_features_construction():
     # 1. Calm baseline
     x_calm, e_calm = evaluator.build_dynamic_features(cyclone=None)
     assert x_calm.shape == (21, 6)
-    assert e_calm.shape == (25, 5)
+    assert e_calm.shape == (25, 7)
     # Storm intensity in edge features should be zero
     assert torch.all(e_calm[:, 4] == 0.0)
 

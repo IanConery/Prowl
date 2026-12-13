@@ -84,7 +84,8 @@ def compute_containment_status(
         raise ValueError("At least 3 particle coordinates required to compute containment.")
 
     centroid_lat = float(np.mean(simulated_lats))
-    centroid_lon = float(np.mean(simulated_lons))
+    lon_rads = np.radians(np.asarray(simulated_lons, dtype=np.float64))
+    centroid_lon = float(math.degrees(math.atan2(float(np.mean(np.sin(lon_rads))), float(np.mean(np.cos(lon_rads))))))
 
     # Compute Euclidean distance in meters from centroid on local tangent plane
     ref_lat = centroid_lat
@@ -131,5 +132,5 @@ def compute_search_area_reduction(
     if naive_area_km2 <= 0.0:
         return 0.0, 0.0
 
-    sar_pct = max(0.0, min(99.9, (1.0 - (model_area_95_km2 / naive_area_km2)) * 100.0))
+    sar_pct = min(99.9, (1.0 - (model_area_95_km2 / naive_area_km2)) * 100.0)
     return naive_area_km2, sar_pct

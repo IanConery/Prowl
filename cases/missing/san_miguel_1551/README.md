@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`19.9197°N, 70.9560°W`** |
-| **Mean Predicted Water Depth** | **`341 m`** |
-| **50% Core Search Zone** | **`392.8 km²`** |
-| **80% Search Zone** | **`929.4 km²`** |
-| **95% Search Zone** | **`1,641.2 km²`** *(down from `8,447.9 km²` naive radius — **`80.6%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`19.9193°N, 70.9514°W`** |
+| **Mean Predicted Water Depth** | **`369 m`** |
+| **50% Core Search Zone** | **`534.4 km²`** |
+| **80% Search Zone** | **`1,224.0 km²`** |
+| **95% Search Zone** | **`2,259.0 km²`** *(down from `8,447.9 km²` naive radius — **`73.3%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `19.9000°N, 70.8200°W` (Tier 2, `Northern Hispaniola shelf off Puerto Plata and Isabel de Torres`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -58,7 +58,7 @@ High-energy northern Dominican carbonate reef terrace (`10–45 m`). Towed marin
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

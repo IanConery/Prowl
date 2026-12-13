@@ -159,6 +159,21 @@ def evaluate_extraction_quality(
             timeout_s=settings.llm_timeout_seconds,
         )
         if result is not None:
-            return result
+            if result.confidence_score >= settings.judge_confidence_threshold:
+                return result
+            logger.debug(
+                "Remote judge confidence %.3f below threshold %.3f; cross-checking with heuristic judge.",
+                result.confidence_score,
+                settings.judge_confidence_threshold,
+            )
+            heur = heuristic_judge_evaluation(raw_text, record)
+            return JudgeEvaluationRecord(
+                is_factual=result.is_factual and heur.is_factual,
+                confidence_score=min(result.confidence_score, heur.confidence_score),
+                assigned_tier=max(result.assigned_tier, heur.assigned_tier),  # type: ignore[arg-type]
+                hallucination_detected=result.hallucination_detected or heur.hallucination_detected,
+                evaluator_name=f"{result.evaluator_name}+heuristic_threshold_guard",
+                notes=f"Below confidence threshold ({result.confidence_score:.2f} < {settings.judge_confidence_threshold:.2f}); {heur.notes}",
+            )
 
     return heuristic_judge_evaluation(raw_text, record)

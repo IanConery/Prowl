@@ -10,11 +10,11 @@ The resulting corrector can be serialized and applied symmetrically inside Forwa
 """
 
 import argparse
+import json
 import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
@@ -26,12 +26,66 @@ from sklearn.multioutput import MultiOutputRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
-from src.models.hybrid_pipeline import run_physics_baseline_scenarios
+from src.models.hybrid_pipeline import _basin_climatological_current
 from src.modules.current import OceanCurrentGrid
-from src.modules.data_loaders import resolve_data_path
+from src.modules.data_loaders import DEFAULT_CURRENTS_PATH, load_ocean_currents, resolve_data_path
 
-DEFAULT_DRIFT_RESIDUAL_PATH = "data/processed/drift_residual_model.pkl"
+DEFAULT_DRIFT_RESIDUAL_PATH = "data/processed/drift_residual_model.json"
 DEFAULT_GDP_PAIRS_PATH = "data/processed/gdp_drift_pairs.csv"
+
+
+def _compute_pure_current_baseline(
+    gdp_df: pd.DataFrame,
+    current_grid: Optional[OceanCurrentGrid] = None,
+    use_real_currents: bool = True,
+) -> pd.DataFrame:
+    """Integrate pure climatological ocean current displacement without adding trade-wind Ekman/Stokes slip.
+
+    Prevents double-counting windage/Ekman/Stokes when ForwardDriftSimulator and ReverseLagrangianBacktracker
+    subsequently add vessel-specific leeway, storm Ekman shear, and Stokes drift at simulation runtime.
+    """
+    grid = current_grid
+    if grid is None and use_real_currents:
+        cp = resolve_data_path(DEFAULT_CURRENTS_PATH)
+        if cp.exists():
+            grid = load_ocean_currents(cp)
+
+    out = gdp_df.copy()
+    n = len(out)
+    s2_dx = np.zeros(n, dtype=np.float64)
+    s2_dy = np.zeros(n, dtype=np.float64)
+    lats = out["start_lat"].to_numpy(dtype=np.float64)
+    lons = out["start_lon"].to_numpy(dtype=np.float64)
+    months = out["month"].to_numpy(dtype=int) if "month" in out.columns else np.full(n, 7, dtype=int)
+    durs_h = out["duration_hours"].to_numpy(dtype=np.float64)
+
+    n_steps = 8
+    for idx in range(n):
+        cur_lat = float(lats[idx])
+        cur_lon = float(lons[idx])
+        m_val = int(months[idx])
+        sub_dt = (float(durs_h[idx]) * 3600.0) / n_steps
+        dx_acc = 0.0
+        dy_acc = 0.0
+        for _ in range(n_steps):
+            if grid is not None:
+                u_c, v_c = grid.sample_velocity_bilinear(
+                    cur_lat, cur_lon, month=m_val, fallback=_basin_climatological_current(cur_lat, cur_lon)
+                )
+            else:
+                u_c, v_c = _basin_climatological_current(cur_lat, cur_lon)
+            step_dx = u_c * sub_dt
+            step_dy = v_c * sub_dt
+            dx_acc += step_dx
+            dy_acc += step_dy
+            cur_lat += step_dy / 111139.0
+            cur_lon += step_dx / max(1000.0, 111139.0 * math.cos(math.radians(cur_lat)))
+        s2_dx[idx] = dx_acc
+        s2_dy[idx] = dy_acc
+
+    out["phys_s2_dx_m"] = s2_dx
+    out["phys_s2_dy_m"] = s2_dy
+    return out
 
 RESIDUAL_VELOCITY_FEATURES: List[str] = [
     "start_lat",
@@ -91,13 +145,14 @@ class DriftResidualCorrector:
         self.is_fitted: bool = False
         self.best_params: Dict[str, Any] = {}
         self.metrics: Dict[str, Any] = {}
-        # Fast closed-form numpy cache for degree-2 Polynomial Ridge inference
+        # Fast closed-form numpy cache for degree-2 Polynomial Ridge or GBDT tree-array inference
         self._fast_medians: Optional[np.ndarray] = None
         self._fast_mean: Optional[np.ndarray] = None
         self._fast_scale: Optional[np.ndarray] = None
         self._fast_powers: Optional[np.ndarray] = None
         self._fast_coef_t: Optional[np.ndarray] = None
         self._fast_intercept: Optional[np.ndarray] = None
+        self._gbdt_forests: Optional[List[Dict[str, Any]]] = None
 
     def _cache_ridge_weights(self) -> None:
         """Extract numpy arrays from fitted Polynomial Ridge pipeline for microsecond inference."""
@@ -124,7 +179,7 @@ class DriftResidualCorrector:
     ) -> "DriftResidualCorrector":
         """Fit residual velocity corrector on training buoys using buoy-grouped CV."""
         if "phys_s2_dx_m" not in gdp_df.columns:
-            base_df = run_physics_baseline_scenarios(
+            base_df = _compute_pure_current_baseline(
                 gdp_df,
                 current_grid=current_grid,
                 use_real_currents=use_real_currents,
@@ -185,6 +240,7 @@ class DriftResidualCorrector:
             pipe.fit(X_tr, y_tr)
             self.pipeline = pipe
             self.best_params = {"max_depth": 4, "l2_regularization": 10.0}
+            self._cache_gbdt_trees()
 
         self.is_fitted = True
 
@@ -220,9 +276,58 @@ class DriftResidualCorrector:
         }
         return self
 
+    def _cache_gbdt_trees(self) -> None:
+        """Extract pure-Python tree node tables from HistGradientBoostingRegressor for pickle-free JSON persistence."""
+        if self.backend != "gbdt" or self.pipeline is None:
+            return
+        imp: SimpleImputer = self.pipeline.named_steps["imputer"]
+        mor: MultiOutputRegressor = self.pipeline.named_steps["reg"]
+        self._fast_medians = np.asarray(imp.statistics_, dtype=np.float64)
+        forests: List[Dict[str, Any]] = []
+        for est in mor.estimators_:
+            base_val = float(np.ravel(est._baseline_prediction)[0])
+            trees_out: List[List[Dict[str, Any]]] = []
+            for iter_preds in est._predictors:
+                pred_tree = iter_preds[0]
+                nodes_list = [
+                    {
+                        "val": float(nd["value"]),
+                        "feat": int(nd["feature_idx"]),
+                        "thr": float(nd["num_threshold"]),
+                        "miss_left": bool(nd["missing_go_to_left"]),
+                        "left": int(nd["left"]),
+                        "right": int(nd["right"]),
+                        "leaf": bool(nd["is_leaf"]),
+                    }
+                    for nd in pred_tree.nodes
+                ]
+                trees_out.append(nodes_list)
+            forests.append({"baseline": base_val, "trees": trees_out})
+        self._gbdt_forests = forests
+
+    @staticmethod
+    def _eval_cached_gbdt(clean: np.ndarray, forests: List[Dict[str, Any]]) -> np.ndarray:
+        n_samples = clean.shape[0]
+        out = np.zeros((n_samples, len(forests)), dtype=np.float64)
+        for dim_idx, f_spec in enumerate(forests):
+            col_pred = np.full(n_samples, float(f_spec["baseline"]), dtype=np.float64)
+            for nodes in f_spec["trees"]:
+                for s_i in range(n_samples):
+                    nid = 0
+                    while not nodes[nid]["leaf"]:
+                        nd = nodes[nid]
+                        v = clean[s_i, nd["feat"]]
+                        if math.isnan(v):
+                            nid = nd["left"] if nd["miss_left"] else nd["right"]
+                        else:
+                            nid = nd["left"] if v <= nd["thr"] else nd["right"]
+                    col_pred[s_i] += nodes[nid]["val"]
+            out[:, dim_idx] = col_pred
+        return out
+
     def predict_velocity_correction_batch(self, X: np.ndarray) -> np.ndarray:
         """Predict bounded residual velocity corrections (N, 2) in m/s."""
-        if not self.is_fitted or self.pipeline is None:
+        if not self.is_fitted:
             raise RuntimeError("DriftResidualCorrector must be fitted before predicting.")
 
         arr = np.asarray(X, dtype=np.float64)
@@ -234,8 +339,6 @@ class DriftResidualCorrector:
             if self._fast_powers.shape[0] == z.shape[1] and int(self._fast_powers.sum(axis=1).max()) == 1:
                 phi = z
             else:
-                # Degree-2 monomial evaluation: prod(z^p) for each row of powers_
-                # Fast vectorized indexing using sparse non-zero exponents
                 n_samples = z.shape[0]
                 n_poly = self._fast_powers.shape[0]
                 phi = np.ones((n_samples, n_poly), dtype=np.float64)
@@ -248,8 +351,13 @@ class DriftResidualCorrector:
                     if np.any(m2):
                         phi[:, m2] *= (z[:, col_idx : col_idx + 1] ** 2)
             raw = phi @ self._fast_coef_t + self._fast_intercept
-        else:
+        elif self.pipeline is not None:
             raw = np.asarray(self.pipeline.predict(arr), dtype=np.float64)
+        elif self.backend == "gbdt" and self._gbdt_forests is not None and self._fast_medians is not None:
+            clean = np.where(np.isfinite(arr), arr, self._fast_medians)
+            raw = self._eval_cached_gbdt(clean, self._gbdt_forests)
+        else:
+            raise RuntimeError("DriftResidualCorrector weights are not initialized.")
 
         # Clip radial magnitude smoothly so out-of-distribution states never diverge
         mags = np.hypot(raw[:, 0], raw[:, 1])
@@ -272,7 +380,7 @@ class DriftResidualCorrector:
     ) -> Tuple[float, float]:
         """Predict bounded residual velocity correction (du_m_s, dv_m_s) at a single point."""
         m = int(month) if month is not None else 7
-        angle = 2.0 * math.pi * (m / 12.0)
+        angle = 2.0 * math.pi * ((m - 0.5) / 12.0)
         row = np.array([[
             float(lat),
             float(lon),
@@ -291,45 +399,73 @@ class DriftResidualCorrector:
         return float(out[0, 0]), float(out[0, 1])
 
     def save(self, filepath: str | Path = DEFAULT_DRIFT_RESIDUAL_PATH) -> Path:
-        """Serialize fitted corrector state dict to disk (immune to __main__ pickle issues)."""
+        """Serialize fitted corrector parameters to safe UTF-8 JSON (zero pickle)."""
         path = Path(filepath)
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
+        if self.backend == "ridge" and self._fast_coef_t is None and self.pipeline is not None:
+            self._cache_ridge_weights()
+        elif self.backend == "gbdt" and self._gbdt_forests is None and self.pipeline is not None:
+            self._cache_gbdt_trees()
+        payload: Dict[str, Any] = {
+            "format_version": 2,
             "backend": self.backend,
-            "max_correction_m_s": self.max_correction_m_s,
-            "random_state": self.random_state,
+            "max_correction_m_s": float(self.max_correction_m_s),
+            "random_state": int(self.random_state),
             "feature_cols": list(self.feature_cols),
-            "pipeline": self.pipeline,
-            "is_fitted": self.is_fitted,
+            "is_fitted": bool(self.is_fitted),
             "best_params": dict(self.best_params),
             "metrics": dict(self.metrics),
+            "medians": self._fast_medians.tolist() if self._fast_medians is not None else None,
+            "ridge": (
+                {
+                    "mean": self._fast_mean.tolist(),
+                    "scale": self._fast_scale.tolist(),
+                    "powers": self._fast_powers.tolist(),
+                    "coef_t": self._fast_coef_t.tolist(),
+                    "intercept": self._fast_intercept.tolist(),
+                }
+                if (
+                    self.backend == "ridge"
+                    and self._fast_mean is not None
+                    and self._fast_scale is not None
+                    and self._fast_powers is not None
+                    and self._fast_coef_t is not None
+                    and self._fast_intercept is not None
+                )
+                else None
+            ),
+            "gbdt": self._gbdt_forests if self.backend == "gbdt" else None,
         }
-        joblib.dump(payload, path)
+        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return path
 
     @classmethod
     def load(cls, filepath: str | Path = DEFAULT_DRIFT_RESIDUAL_PATH) -> "DriftResidualCorrector":
-        """Deserialize fitted corrector from disk."""
+        """Deserialize fitted corrector from safe UTF-8 JSON."""
         path = resolve_data_path(filepath)
         if not path.exists():
             raise FileNotFoundError(f"Drift residual model not found: {path}")
-        obj = joblib.load(path)
-        if isinstance(obj, cls):
-            if obj.backend == "ridge" and obj._fast_coef_t is None:
-                obj._cache_ridge_weights()
-            return obj
+        obj = json.loads(path.read_text(encoding="utf-8"))
         model = cls(
-            backend=obj["backend"],
-            max_correction_m_s=obj["max_correction_m_s"],
-            random_state=obj.get("random_state", 42),
+            backend=str(obj["backend"]),
+            max_correction_m_s=float(obj["max_correction_m_s"]),
+            random_state=int(obj.get("random_state", 42)),
         )
         model.feature_cols = list(obj.get("feature_cols", RESIDUAL_VELOCITY_FEATURES))
-        model.pipeline = obj["pipeline"]
-        model.is_fitted = bool(obj["is_fitted"])
+        model.is_fitted = bool(obj.get("is_fitted", True))
         model.best_params = dict(obj.get("best_params", {}))
         model.metrics = dict(obj.get("metrics", {}))
-        if model.backend == "ridge":
-            model._cache_ridge_weights()
+        if obj.get("medians") is not None:
+            model._fast_medians = np.asarray(obj["medians"], dtype=np.float64)
+        ridge_d = obj.get("ridge")
+        if ridge_d is not None:
+            model._fast_mean = np.asarray(ridge_d["mean"], dtype=np.float64)
+            model._fast_scale = np.asarray(ridge_d["scale"], dtype=np.float64)
+            model._fast_powers = np.asarray(ridge_d["powers"], dtype=np.int64)
+            model._fast_coef_t = np.asarray(ridge_d["coef_t"], dtype=np.float64)
+            model._fast_intercept = np.asarray(ridge_d["intercept"], dtype=np.float64)
+        if obj.get("gbdt") is not None:
+            model._gbdt_forests = list(obj["gbdt"])
         return model
 
 

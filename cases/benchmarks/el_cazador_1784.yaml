@@ -23,16 +23,16 @@ vessel:
   mast_count: 2
   rig_type: square
 lkp:
-  lat: 28.5600
-  lon: -89.6200
-  location_description: Northern Gulf continental shelf approach to Mississippi Delta
+  lat: 28.4800
+  lon: -89.6500
+  location_description: Estimated Veracruz-to-New Orleans winter sea-lane approach to Mississippi Passes
   anchor_type: lkp
   credibility_tier: 3
   provenance_type: colonial_veracruz_dispatch
-  spatial_std_nmi: 4.5
-  temporal_std_hours: 6.0
-  naive_radius_nmi: 30.0
-  drift_duration_hours: 6.5
+  spatial_std_nmi: 8.5
+  temporal_std_hours: 10.0
+  naive_radius_nmi: 38.0
+  drift_duration_hours: 8.0
   initial_damage_fraction: 0.35
 environment:
   u10_wind_m_s: -6.0
@@ -41,17 +41,10 @@ environment:
   v_ocean_current_m_s: 0.10
   wave_height_hs_m: 6.5
   wave_period_tp_s: 9.0
-  water_depth_m: 91.0
+  water_depth_m: 100.0
   deep_current_u_m_s: 0.08
   deep_current_v_m_s: -0.04
-  archival_storm:
-    storm_name: January_1784_Gulf_Storm
-    year: 1784
-    eye_lat: 28.30
-    eye_lon: -89.95
-    v_max_m_s: 28.0
-    p_central_hpa: 982.0
-    r_max_km: 55.0
 ground_truth:
   lat: 28.7200
   lon: -89.8000
+  discovery_notes: 1993 trawler Mistake recovery & side-scan survey ~50 mi south of Grand Isle, LA (~91 m depth)

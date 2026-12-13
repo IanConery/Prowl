@@ -121,9 +121,44 @@ NATIONALITY_MAP: Dict[str, str] = {
     "saint vincent and the grenadines": "Saint Vincent and the Grenadines",
     "grenada": "Grenada",
     "japan": "Japan",
+    "japanese": "Japan",
     "singapore": "Singapore",
+    "singaporean": "Singapore",
     "russia": "Russia",
+    "russian": "Russia",
+    "russian empire": "Russia",
+    "soviet": "Soviet Union",
+    "soviet union": "Soviet Union",
+    "ussr": "Soviet Union",
+    "australia": "Australia",
+    "australian": "Australia",
+    "austria": "Austria",
+    "austrian": "Austria",
+    "austria-hungary": "Austria-Hungary",
+    "prussia": "Germany",
+    "prussian": "Germany",
+    "cyprus": "Cyprus",
+    "cypriot": "Cyprus",
+    "italian": "Italy",
+    "polish": "Poland",
+    "liberian": "Liberia",
+    "honduran": "Honduras",
+    "cuban": "Cuba",
+    "bahamian": "Bahamas",
+    "haitian": "Haiti",
+    "danish": "Denmark",
+    "portugal": "Portugal",
+    "portuguese": "Portugal",
+    "sweden": "Sweden",
+    "swedish": "Sweden",
+    "brazil": "Brazil",
+    "brazilian": "Brazil",
 }
+
+_NATIONALITY_REGEXES: List[Tuple[re.Pattern[str], str]] = [
+    (re.compile(rf"(?<!\w){re.escape(k)}(?!\w)", re.IGNORECASE), v)
+    for k, v in sorted(NATIONALITY_MAP.items(), key=lambda kv: len(kv[0]), reverse=True)
+]
 
 MAJOR_NATIONALITY_GROUPS: Set[str] = {
     "United States",
@@ -148,8 +183,8 @@ def canonicalize_nationality(raw: Optional[str]) -> str:
         return "Unknown"
     if low in NATIONALITY_MAP:
         return NATIONALITY_MAP[low]
-    for key, canon in NATIONALITY_MAP.items():
-        if key in low:
+    for pat, canon in _NATIONALITY_REGEXES:
+        if pat.search(low):
             return canon
     return str(raw).strip().title()
 
@@ -347,6 +382,40 @@ _ENC_WATLEV_MAP = {
     4: "covers_and_uncovers",
     5: "awash",
 }
+
+_ENC_WATLEV_STR_MAP = {
+    "partly submerged at high water": "partly_submerged_hw",
+    "partly_submerged_hw": "partly_submerged_hw",
+    "always dry": "always_dry",
+    "always_dry": "always_dry",
+    "always under water/submerged": "always_submerged",
+    "always under water": "always_submerged",
+    "always submerged": "always_submerged",
+    "always_submerged": "always_submerged",
+    "covers and uncovers": "covers_and_uncovers",
+    "covers_and_uncovers": "covers_and_uncovers",
+    "awash": "awash",
+}
+
+
+def _parse_enc_watlev(watlev_raw: Any) -> Optional[str]:
+    if watlev_raw is None:
+        return None
+    if isinstance(watlev_raw, (int, float)) and not isinstance(watlev_raw, bool):
+        return _ENC_WATLEV_MAP.get(int(watlev_raw))
+    s = str(watlev_raw).strip()
+    if not s:
+        return None
+    try:
+        return _ENC_WATLEV_MAP.get(int(s))
+    except ValueError:
+        low = s.lower()
+        if low in _ENC_WATLEV_STR_MAP:
+            return _ENC_WATLEV_STR_MAP[low]
+        for k, v in _ENC_WATLEV_STR_MAP.items():
+            if k in low:
+                return v
+    return None
 
 
 def is_pacific_side(lat: float, lon: float) -> bool:
@@ -677,7 +746,7 @@ def parse_noaa_enc_records(
         raw_cat = (attrs.get("CATWRK") or "").strip().lower()
         catwrk = _ENC_CATWRK_MAP.get(raw_cat)
         watlev_raw = attrs.get("WATLEV")
-        watlev = _ENC_WATLEV_MAP.get(int(watlev_raw)) if watlev_raw is not None else None
+        watlev = _parse_enc_watlev(watlev_raw)
         dsnm = (attrs.get("DSNM") or "").strip()
 
         # Filter non-vessel generic OBJNAM like 'P/C' or 'DtoN2' from being treated as vessel names
@@ -1255,10 +1324,12 @@ def merge_multi_source_wrecks(
             consumed[j] = True
             merged_spatial += 1
 
-        if title_key:
-            title_to_masters.setdefault(title_key, i)
-        if is_specific_vessel_name(norm, allow_single_word=True):
-            name_to_masters[norm].append(i)
+        final_title_key = (rec.get("enwiki_title") or "").strip().lower()
+        final_norm = rec.get("norm_name") or ""
+        if final_title_key:
+            title_to_masters.setdefault(final_title_key, i)
+        if is_specific_vessel_name(final_norm, allow_single_word=True):
+            name_to_masters[final_norm].append(i)
         masters.append(rec)
 
     # Finalize provenance fields

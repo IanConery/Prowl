@@ -257,17 +257,24 @@ def fetch_hycom_3d_currents(
         u_mean = np.where(cnt > 0, u_acc / np.maximum(1.0, cnt), np.nan).astype(np.float32)
         v_mean = np.where(cnt > 0, v_acc / np.maximum(1.0, cnt), np.nan).astype(np.float32)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with netCDF4.Dataset(dest, "w") as dst:
-            dst.title = "HYCOM GLBy0.08 4-Season Mean 3D Multi-Depth Ocean Currents"
-            dst.source = HYCOM_GLBY_OPENDAP_URL
-            dst.createDimension("depth", len(sel_depths))
-            dst.createDimension("lat", len(lat_idx))
-            dst.createDimension("lon", len(lon_idx))
-            dst.createVariable("depth", "f4", ("depth",))[:] = sel_depths.astype(np.float32)
-            dst.createVariable("lat", "f4", ("lat",))[:] = lats_all[lat_idx].astype(np.float32)
-            dst.createVariable("lon", "f4", ("lon",))[:] = (lons_all[lon_idx] - 360.0).astype(np.float32)
-            dst.createVariable("water_u", "f4", ("depth", "lat", "lon"), zlib=True, complevel=4, fill_value=np.nan)[:] = u_mean
-            dst.createVariable("water_v", "f4", ("depth", "lat", "lon"), zlib=True, complevel=4, fill_value=np.nan)[:] = v_mean
+        tmp_dest = dest.with_suffix(".nc.tmp")
+        try:
+            with netCDF4.Dataset(tmp_dest, "w") as dst:
+                dst.title = "HYCOM GLBy0.08 4-Season Mean 3D Multi-Depth Ocean Currents"
+                dst.source = HYCOM_GLBY_OPENDAP_URL
+                dst.createDimension("depth", len(sel_depths))
+                dst.createDimension("lat", len(lat_idx))
+                dst.createDimension("lon", len(lon_idx))
+                dst.createVariable("depth", "f4", ("depth",))[:] = sel_depths.astype(np.float32)
+                dst.createVariable("lat", "f4", ("lat",))[:] = lats_all[lat_idx].astype(np.float32)
+                dst.createVariable("lon", "f4", ("lon",))[:] = (lons_all[lon_idx] - 360.0).astype(np.float32)
+                dst.createVariable("water_u", "f4", ("depth", "lat", "lon"), zlib=True, complevel=4, fill_value=np.nan)[:] = u_mean
+                dst.createVariable("water_v", "f4", ("depth", "lat", "lon"), zlib=True, complevel=4, fill_value=np.nan)[:] = v_mean
+            tmp_dest.replace(dest)
+        except Exception:
+            if tmp_dest.exists():
+                tmp_dest.unlink(missing_ok=True)
+            raise
 
     grid = load_hycom_3d_currents(dest)
     print(f"  Verified HYCOM 3D grid: shape={grid.u_m_s.shape}, depths={grid.depths_m.tolist()}")

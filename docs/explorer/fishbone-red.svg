@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Dotted danger oval -->
+  <ellipse
+    cx="32"
+    cy="32"
+    rx="26"
+    ry="18.5"
+    fill="none"
+    stroke="#B84A4A"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-dasharray="0.5 7.8"
+  />
+
+  <!-- Center horizontal keel line -->
+  <line
+    x1="14"
+    y1="32"
+    x2="50"
+    y2="32"
+    stroke="#B84A4A"
+    stroke-width="4.5"
+    stroke-linecap="round"
+  />
+
+  <!-- Three vertical cross-ticks -->
+  <line x1="22.5" y1="23.5" x2="22.5" y2="40.5" stroke="#B84A4A" stroke-width="4.5" stroke-linecap="round" />
+  <line x1="32" y1="21.5" x2="32" y2="42.5" stroke="#B84A4A" stroke-width="4.5" stroke-linecap="round" />
+  <line x1="41.5" y1="23.5" x2="41.5" y2="40.5" stroke="#B84A4A" stroke-width="4.5" stroke-linecap="round" />
+</svg>

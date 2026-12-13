@@ -15,6 +15,9 @@ from src.utils.geo import (
 # Earth radius in kilometers
 EARTH_RADIUS_KM = 6371.0
 
+# Marine boundary-layer gradient-to-10m surface wind reduction factor (Powell et al., 2003; Franklin et al., 2003)
+SURFACE_WIND_REDUCTION_FACTOR = 0.85
+
 
 def haversine_distance_and_bearing(
     lat1_deg: float, lon1_deg: float, lat2_deg: float, lon2_deg: float
@@ -68,18 +71,21 @@ class TropicalCyclone:
     inflow_angle_deg: float = 20.0
 
     def holland_b_parameter(self) -> float:
-        """Calculate the Holland shape parameter B from symmetric rotational V_max.
+        """Calculate the Holland shape parameter B from gradient-level rotational V_max.
 
         IBTrACS ``v_max_m_s`` represents total 10 m peak wind (rotational + ~0.55 * translation).
-        Subtracting the translational component before fitting B avoids double-counting forward
-        motion when translational asymmetry is added in ``evaluate_at_point``.
-        Physically bounded between 1.0 and 2.5 (Holland, 1980).
+        Subtracting translational motion, converting 10 m wind to gradient wind via
+        ``SURFACE_WIND_REDUCTION_FACTOR``, and including the eyewall Coriolis term ``R_max * f * V_g``
+        inverts the exact Holland (1980) gradient-wind balance bounded to [1.0, 2.5].
         """
         delta_p = max(5.0, self.p_ambient_hpa - self.p_central_hpa)
         delta_p_pa = delta_p * 100.0  # Convert hPa to Pa
         v_trans = math.hypot(self.u_trans_m_s, self.v_trans_m_s)
-        v_rot_max = max(5.0, self.v_max_m_s - 0.55 * v_trans)
-        b = (RHO_AIR * math.e * (v_rot_max**2)) / delta_p_pa
+        v_rot_10 = max(5.0, self.v_max_m_s - 0.55 * v_trans)
+        v_grad_max = v_rot_10 / SURFACE_WIND_REDUCTION_FACTOR
+        f_eye = abs(coriolis_parameter(self.eye_lat))
+        r_max_m = max(5000.0, self.r_max_km * 1000.0)
+        b = (RHO_AIR * math.e * (v_grad_max**2 + r_max_m * f_eye * v_grad_max)) / delta_p_pa
         return min(max(b, 1.0), 2.5)
 
     def evaluate_at_point(
@@ -110,13 +116,14 @@ class TropicalCyclone:
         ratio = (self.r_max_km / r_km) ** b
         pressure_hpa = self.p_central_hpa + delta_p * math.exp(-ratio)
 
-        # 2. Gradient cyclonic wind speed
+        # 2. Gradient cyclonic wind speed reduced to 10 m marine surface boundary layer
         r_meters = r_km * 1000.0
         f = abs(coriolis_parameter(target_lat))
         # V_grad = sqrt( (B / rho_a) * (R_max/r)^B * delta_P * exp(-(R_max/r)^B) + (r*f/2)^2 ) - (r*f/2)
         term1 = (b / RHO_AIR) * ratio * delta_p_pa * math.exp(-ratio)
         term2 = (r_meters * f / 2.0) ** 2
-        v_rotational = math.sqrt(max(0.0, term1 + term2)) - (r_meters * f / 2.0)
+        v_gradient = math.sqrt(max(0.0, term1 + term2)) - (r_meters * f / 2.0)
+        v_rotational = SURFACE_WIND_REDUCTION_FACTOR * v_gradient
 
         # 3. Wind direction:
         # Northern Hemisphere (eye_lat >= 0): counter-clockwise cyclonic flow (-90°, inward -inflow).

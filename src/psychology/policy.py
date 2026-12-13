@@ -15,7 +15,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from src.modules.roadstead_network import RoadsteadNode, get_shelter_roadsteads
+from src.modules.roadstead_network import (
+    RoadsteadNode,
+    get_shelter_roadsteads,
+    is_roadstead_extant,
+    roadstead_shelter_quality_factor,
+)
 from src.profiles.vessel_class import RigType, VesselProfile
 from src.psychology.belief import NavigatorBeliefState, step_navigator_belief
 from src.psychology.doctrine import (
@@ -158,7 +163,8 @@ class CaptainPsychologyEngine:
         self._friendly_nodes: List[RoadsteadNode] = [
             n
             for n in get_shelter_roadsteads()
-            if is_roadstead_friendly(n.node_id, config.year, self.doctrine.flag, self.doctrine.service_type)
+            if is_roadstead_extant(n, config.year)
+            and is_roadstead_friendly(n.node_id, config.year, self.doctrine.flag, self.doctrine.service_type)
         ]
 
     def state_for(self, particle_id: int) -> ParticlePsychState:
@@ -175,6 +181,7 @@ class CaptainPsychologyEngine:
         u_wind: float,
         v_wind: float,
         depth_sampler: Optional[Callable[[float, float], float]],
+        coastline_mask: Optional[Any] = None,
     ) -> Tuple[float, Optional[Tuple[float, float]]]:
         """Score reachable friendly roadsteads from the navigator's perceived chart position."""
         wspd = math.hypot(u_wind, v_wind)
@@ -182,6 +189,7 @@ class CaptainPsychologyEngine:
             downwind_brg = 270.0
         else:
             downwind_brg = (math.degrees(math.atan2(u_wind, v_wind)) + 360.0) % 360.0
+        wind_from_deg = (downwind_brg + 180.0) % 360.0
 
         if self.profile.rig_type == RigType.UNMASTED_POWER or self.profile.is_modern:
             max_ang = 130.0
@@ -202,14 +210,24 @@ class CaptainPsychologyEngine:
             ang_diff = abs(((brg - downwind_brg + 180.0) % 360.0) - 180.0)
             if ang_diff > max_ang:
                 continue
+            if coastline_mask is not None:
+                end_la = perc_lat + 0.88 * (node.latitude - perc_lat)
+                end_lo = perc_lon + 0.88 * (node.longitude - perc_lon)
+                if coastline_mask.segment_crosses_land(perc_lat, perc_lon, end_la, end_lo):
+                    continue
             if depth_sampler is not None:
-                mid_la = 0.5 * (perc_lat + node.latitude)
-                mid_lo = 0.5 * (perc_lon + node.longitude)
-                if float(depth_sampler(mid_la, mid_lo)) <= 1.15 * self.profile.draft_meters:
+                blocked_shoal = False
+                for frac in (0.25, 0.50, 0.75):
+                    chk_la = perc_lat + frac * (node.latitude - perc_lat)
+                    chk_lo = perc_lon + frac * (node.longitude - perc_lon)
+                    if float(depth_sampler(chk_la, chk_lo)) <= 1.15 * self.profile.draft_meters:
+                        blocked_shoal = True
+                        break
+                if blocked_shoal:
                     continue
             prox = 1.0 - (dist_km / 92.0)
             ang_w = math.cos(math.radians(0.5 * ang_diff))
-            qual = 1.15 if node.holding_quality == "excellent" else 1.0
+            qual = roadstead_shelter_quality_factor(node, wind_from_deg, wspd)
             sc = prox * ang_w * qual
             if sc > best_score:
                 best_score = sc
@@ -304,6 +322,8 @@ class CaptainPsychologyEngine:
         wave_height_hs_m: float,
         true_local_depth_m: float,
         depth_sampler: Optional[Callable[[float, float], float]] = None,
+        coastline_mask: Optional[Any] = None,
+        start_utc_hour: Optional[float] = None,
     ) -> Dict[str, float]:
         """Advance fatigue, belief, and bounded-rational action choice; return physical modifiers."""
         p_st = self.state_for(particle.particle_id)
@@ -312,6 +332,11 @@ class CaptainPsychologyEngine:
         dmg_frac = min(1.0, max(0.0, particle.cumulative_stress / max(1.0, particle.stress_threshold)))
 
         # 1. Advance crew physical & cognitive stamina
+        local_solar_h = (
+            (float(start_utc_hour) + elapsed_hours + float(particle.lon) / 15.0) % 24.0
+            if start_utc_hour is not None
+            else None
+        )
         step_crew_fatigue(
             state=p_st.fatigue,
             dt_hours=dt_h,
@@ -321,6 +346,7 @@ class CaptainPsychologyEngine:
             crew_manpower_factor=self.params["crew_manpower_factor"],
             is_modern_powered=bool(self.profile.is_modern),
             elapsed_hours=elapsed_hours,
+            local_solar_hour=local_solar_h,
         )
 
         # 2. Advance navigator dead-reckoning belief ('phantom position') & coastal surprise check
@@ -358,9 +384,25 @@ class CaptainPsychologyEngine:
         ):
             p_st.last_decision_hour = elapsed_hours
             perc_lat, perc_lon = p_st.belief.perceived_position(particle.lat, particle.lon)
+            # An afloat crew cannot perceive itself inland on dry land; pull phantom position seaward if needed
+            if true_local_depth_m > 0.0:
+                on_dry_chart = (
+                    (depth_sampler is not None and float(depth_sampler(perc_lat, perc_lon)) <= self.profile.draft_meters)
+                    or (coastline_mask is not None and coastline_mask.is_land(perc_lat, perc_lon))
+                )
+                if on_dry_chart:
+                    for shrink in (0.65, 0.35, 0.15, 0.0):
+                        c_la = particle.lat + shrink * (perc_lat - particle.lat)
+                        c_lo = particle.lon + shrink * (perc_lon - particle.lon)
+                        c_ok = (depth_sampler is None or float(depth_sampler(c_la, c_lo)) > self.profile.draft_meters) and (
+                            coastline_mask is None or not coastline_mask.is_land(c_la, c_lo)
+                        )
+                        if c_ok or shrink == 0.0:
+                            perc_lat, perc_lon = c_la, c_lo
+                            break
             coast_info = self._probe_coastal_geometry(perc_lat, perc_lon, u_wind, v_wind, depth_sampler)
             shelter_score, shelter_dir = self._find_best_friendly_shelter(
-                perc_lat, perc_lon, u_wind, v_wind, depth_sampler
+                perc_lat, perc_lon, u_wind, v_wind, depth_sampler, coastline_mask=coastline_mask
             )
             p_st.cached_coast_info = coast_info
             p_st.cached_shelter_dir = shelter_dir
@@ -533,12 +575,14 @@ class CaptainPsychologyEngine:
 
         if action == CaptainAction.HEAVE_TO_CONSERVATIVE:
             particle.state = ParticleState.HEAVED_TO
+            particle.is_dragging_anchor = False
         elif action in (
             CaptainAction.FIGHT_FOR_SEA_ROOM,
             CaptainAction.PLAN_CONTINUATION,
             CaptainAction.RUN_FOR_SHELTER,
             CaptainAction.INTENTIONAL_BEACHING,
         ):
+            particle.is_dragging_anchor = False
             if dmg_frac >= 0.70:
                 particle.state = ParticleState.DERELICT_DEAD_DRIFT
             elif p_st.jettison_executed and action != CaptainAction.INTENTIONAL_BEACHING:
@@ -547,7 +591,6 @@ class CaptainPsychologyEngine:
                 particle.state = ParticleState.SAILING_DAMAGED
             if action == CaptainAction.INTENTIONAL_BEACHING:
                 p_st.intentional_beaching_committed = True
-                particle.is_dragging_anchor = False
         elif action == CaptainAction.CLUB_HAUL_ANCHOR_STAND:
             if not particle.anchor_cable_parted and true_depth_m <= 24.0:
                 particle.is_dragging_anchor = True
@@ -616,10 +659,20 @@ class CaptainPsychologyEngine:
                 return -v_hold * (u_wind / wspd), -v_hold * (v_wind / wspd)
 
         if act == CaptainAction.PLAN_CONTINUATION and wspd > 2.0:
-            # Ship presses forward before losing propulsion, resisting passive cross-track leeway slightly
+            # Ship presses along its scheduled sea-lane heading rather than diverting toward emergency shelter
+            v_pc = 0.55 * base_spd * steer_cap
             if shelter_dir is not None:
-                v_pc = 0.55 * base_spd * steer_cap
-                return v_pc * shelter_dir[0], v_pc * shelter_dir[1]
+                # Choose the open-water cross-wind sea-lane tangent angled away from the diversion harbor
+                ux_w, uy_w = u_wind / wspd, v_wind / wspd
+                t1 = (-uy_w, ux_w)
+                t2 = (uy_w, -ux_w)
+                dot1 = t1[0] * shelter_dir[0] + t1[1] * shelter_dir[1]
+                dot2 = t2[0] * shelter_dir[0] + t2[1] * shelter_dir[1]
+                cx, cy = t1 if dot1 <= dot2 else t2
+                return v_pc * cx, v_pc * cy
+            jibe = getattr(particle, "jibe_sign", 1) or 1
+            ux_w, uy_w = u_wind / wspd, v_wind / wspd
+            return v_pc * (-jibe * uy_w), v_pc * (jibe * ux_w)
 
         return 0.0, 0.0
 

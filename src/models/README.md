@@ -11,7 +11,7 @@ Forward drift simulation, paired-wreck inverse verification, and downstream back
 ```mermaid
 flowchart TD
     subgraph PairedCal["1. Paired Found-Wreck Calibration (SPS & LKP)"]
-        FOUND["28 Calibration Wrecks from 48-Wreck Dataset<br/>(10 Benchmarks + 10 Blind Holdouts Withheld)"] --> INVFIT["Fit InverseBacktrackModel<br/>(k_windage, c_curr, deflection, beta_sub)"]
+        FOUND["55 Calibration Wrecks from 78-Wreck Dataset<br/>(10 Benchmarks + 13 Blind Holdouts Withheld)"] --> INVFIT["Fit InverseBacktrackModel<br/>(k_windage, c_curr, deflection, beta_sub)"]
     end
 
     subgraph ForwardLoop["2. RK2 Forward Drift & Survival"]
@@ -22,7 +22,7 @@ flowchart TD
     subgraph ClosureLoop["3. Closed-Loop Verification, Surveys & Backtrack"]
         INVFIT --> CHECK["Closed-Loop Consistency Check<br/>P_check(LKP/SPS | x_cand, hull, env)"]
         DEBRIS["Downstream Evidence<br/>(Debris / Lifeboat / Survivors)"] --> BWD["Land-Blocked Reverse Backtracker<br/>P_bwd(x)"]
-        CAND --> KDE["2D Gaussian KDE + Negative-Survey Posterior<br/>P_post ∝ P_fwd · P_check^α · P_bwd^γ · Π(1 - P_det)"]
+        CAND --> KDE["2D Gaussian KDE + Normalized Opinion Pool<br/>P_post ∝ P_fwd^(1-w) · P_check^w · P_bwd^γ · Π(1 - P_det)"]
         CHECK --> KDE
         BWD --> KDE
         KDE --> HPD["True 50% / 80% / 95% HPD Polygons<br/>(GeoJSON + Interactive Leaflet Atlas)"]
@@ -30,7 +30,7 @@ flowchart TD
 ```
 
 ### Roles of Inverse Backtracking
-1. **Cross-Century Calibration Transfer (`inverse_backtracker.py`)**: Fits empirical windage scaling (`k_windage = 0.0226`, `timber_sail_windage_mult = 0.9444`), current coupling (`c_curr = 0.2500`), crosswind deflection (`+16.11°`), and subsurface descent scaling (`beta_subsurface = 0.8287`) on 28 non-benchmark, non-holdout discovered wrecks (`17 SPS` + `11 LKP`) parameterized by universal above-water windage area ($A_{\text{above}}$), below-water hull area ($A_{\text{below}}$), and displacement mass.
+1. **Cross-Century Calibration Transfer (`inverse_backtracker.py`)**: Fits empirical windage scaling (`k_windage = 0.0237`, `timber_sail_windage_mult = 1.0143`), current coupling (`c_curr = 0.4389`), crosswind deflection (`+10.36°`), and subsurface descent scaling (`beta_subsurface = 0.5454`) on 55 non-benchmark, non-holdout discovered wrecks (`39 SPS` + `16 LKP`) parameterized by universal above-water windage area ($A_{\text{above}}$), below-water hull area ($A_{\text{below}}$), and displacement mass.
 2. **Closed-Loop Forward Verification (`score_seafloor_grid`)**: Scores every candidate seafloor grid cell by how consistently it backtracks onto the reported archival LKP/SPS under local forcing and hull windage, providing physical constraint even when zero downstream debris was recovered.
 3. **Downstream Evidence Closure (`backtrack.py`, `bidirectional_search.py`)**: Traces independent post-loss sightings (debris, lifeboats, survivor landings) backward in time over coastline-blocked bathymetry and intersects the resulting cloud with the forward seafloor distribution via 2D Gaussian KDE.
 4. **Supervised Survival Label Extraction (`retrain_pipeline.py`)**: Traces confirmed seafloor wrecks backward through multi-depth current vectors to sample Surface Point of Sink (SPS) conditions for foundering model training.
@@ -58,9 +58,9 @@ Simulates discrete maritime transitions under severe weather:
 ## 3. Paired-Wreck Inverse Backtracker (`inverse_backtracker.py`)
 
 Fits an interpretable physical inverse model on `data/paired_found_wrecks.json` (`78` provenance-verified wrecks: `55` calibration pairs [`39 SPS` + `16 LKP`], `10` withheld `curated_benchmark` pairs, and `13` withheld ERA5-forced NOAA AWOIS `blind_holdout` pairs, evaluating environmental forcing strictly at the anchor position):
-* **Subsurface (`SPS`) Offset Calibration**: Isolates depth-scaled vertical descent drift and reporting uncertainty (`sps_median_offset_km = 1.04 km`, `sps_sigma_base_m = 1370.2 m`).
-* **Surface Windage (`LKP`) Calibration**: Learns universal windage coefficient `k_windage = 0.0197` (`timber_sail_windage_mult = 1.0130`) scaled by $\sqrt{A_{\text{above}}/A_{\text{below}}}$ with Leave-One-Wreck-Out CV (`2.49 km` median / `4.16 km` mean vs. `6.28 km` naive zero-drift) and `1.83 km` blind holdout backtrack error across 13 withheld wrecks.
-* **Cross-Century Transfer Validation**: Trained strictly on 20th-century steel ships (`modern_20c`) and tested blind on non-benchmark pre-1900 vessels, lowering mean error from `5.83 km` to `4.64 km`.
+* **Subsurface (`SPS`) Offset Calibration**: Isolates depth-scaled vertical descent drift and reporting uncertainty (`sps_median_offset_km = 1.04 km`, `sps_sigma_base_m = 1396.7 m`).
+* **Surface Windage (`LKP`) Calibration**: Learns universal windage coefficient `k_windage = 0.0237` (`timber_sail_windage_mult = 1.0143`) scaled by $\sqrt{A_{\text{above}}/A_{\text{below}}}$ with Leave-One-Wreck-Out CV (`2.46 km` median / `3.95 km` mean vs. `6.28 km` naive zero-drift) and `1.84 km` blind holdout backtrack error across 13 withheld wrecks.
+* **Cross-Century Transfer Validation**: Trained strictly on 20th-century steel ships (`modern_20c`) and tested blind on non-benchmark pre-1900 vessels, lowering mean error from `5.83 km` to `4.90 km`.
 
 ---
 
@@ -114,21 +114,21 @@ Two-layer Graph Attention Network (`GATConv`) over offshore-routed historical Ca
 ## 9. Historical, Blind Holdout & Missing-Wreck Search (`bidirectional_search.py`, `validation.py`)
 
 Couples `ForwardDriftSimulator`, `InverseBacktrackModel`, `ReverseLagrangianBacktracker`, `PhysicsInformedNeuralODE`, and `DynamicFounderingModel` over 3-arc-second (`~90 m`) NOAA CRM + 30-arc-second NOAA ETOPO 2022 composite bathymetry, Natural Earth 10m vector coastlines, daily HYCOM / monthly NOAA AOML currents, HYCOM GLBy0.08 3D multi-depth currents, harmonic shelf tides, moving NOAA IBTrACS tracks, prior negative-survey updating, and multi-hypothesis mixtures, extracting non-rectangular 50%/80%/95% HPD contour polygons via `contourpy`:
-* **10 Documented Wrecks (1622–2015, withheld from inverse calibration)**: 90.0% 95%-containment (9/10), 70.0% 80%-containment (7/10), 60.0% 50%-containment (6/10), 89.5% mean SAR, 83.9% seafloor termination, and 5.62 km mean centroid error.
-* **10 Strictly Blind Out-of-Sample NOAA AWOIS Holdout Wrecks (`run_blind_paired_benchmark`)**: High-precision hydrographic survey pairs evaluated with zero parameter tuning, zero downstream debris clues, uniform Tier-2 prior, and date-specific ERA5 winds — 100.0% 95%-containment (10/10), 100.0% 80%-containment (10/10), 100.0% 50%-containment (10/10), 75.1% mean SAR, and 2.99 km mean centroid error.
-* **6 Self-Contained Missing-Wreck Folders (`cases/missing/<case_id>/`)**: *SS Marine Sulphur Queen* (1963), *1715 Fleet Unfound Consort*, *USS Cyclops* (1918), *USS Sea Hawk* (1919), *HMS Atalanta* (1880), and *SS Sylvia L. Ossa* (1976), packaged via `scripts/build_case_packages.py` and `scripts/build_web_explorer.py` into per-case `dossier.yaml`, `README.md`, `search_contours.png`, `search_map.html`, and the zero-backend interactive web explorer `docs/explorer/index.html`.
+* **10 Documented Wrecks (1622–2015, withheld from inverse calibration)**: 90.0% 95%-containment (9/10), 80.0% 80%-containment (8/10), 40.0% 50%-containment (4/10), 81.1% mean leak-free SAR, 77.1% seafloor termination, and 9.45 km mean centroid error.
+* **13 Strictly Blind Out-of-Sample NOAA AWOIS Holdout Wrecks (`run_blind_paired_benchmark`)**: High-precision hydrographic survey pairs evaluated with zero parameter tuning, zero downstream debris clues, uniform priors, and date-specific ERA5 / ERA5-Wave winds (`1.84 km` mean inverse backtrack error vs. `1.94 km` naive).
+* **12 Self-Contained Missing-Wreck Folders (`cases/missing/<case_id>/`)**: *SS Marine Sulphur Queen* (1963), *1715 Fleet Unfound Consort*, *USS Cyclops* (1918), *USS Sea Hawk* (1919), *HMS Atalanta* (1880), *SS Sylvia L. Ossa* (1976), and six colonial/19th-century unfound losses, packaged via `scripts/build_case_packages.py` and `scripts/build_web_explorer.py` into per-case `dossier.yaml`, `README.md`, `search_contours.png`, `search_map.html`, and the 22-case zero-backend interactive web explorer `docs/explorer/index.html`.
 
 ---
 
 ## 10. Hybrid Physics-Guided ML Pipeline (`hybrid_pipeline.py`, `classifiers.py`, `drift_residual.py`)
 
-* **Unsupervised Corridors & Regimes**: Haversine `DBSCAN` coastal corridors and `StandardScaler → PCA → k-means` physical regimes across 5,640 multi-source wrecks.
+* **Unsupervised Corridors & Regimes**: Haversine `DBSCAN` coastal corridors and `StandardScaler → PCA → k-means` physical regimes across 5,647 multi-source wrecks.
 * **Cyclone Time-Series Forecasting**: Seasonal decomposition, ADF stationarity testing, `ACF`/`PACF`, and temporal-holdout `ARMA(3,0,3)` / `SARIMA(1,0,1)(1,0,1,12)` forecasting on 2,110 monthly WMO 6-hourly `TS`/`SS` ACE observations (1950–2025).
-* **Drift & Bathymetry Residual Modeling**: Top-3 causal physics baselines paired with cross-validated `Ridge`, `LASSO`, and `Huber` residual models on 6,004 NOAA GDP drifter legs (`GroupKFold` by buoy) and 1,102 directly sounded shipwrecks evaluated under $1^\circ \times 1^\circ$ spatial-block cross-validation without post-survey `CATWRK` features.
-* **Scenario Weighting & Casualty Classifiers**: Inner-CV calibrated Top-3 scenario rankers, tree-ensemble drift residuals ($R^2 = 0.770$, `9.58–9.59 km` mean error), dual strictly-pre-loss (`0.794` reef ROC-AUC) vs. site-context (`0.800` reef ROC-AUC) casualty-fate classification (`783` vessels), and physical-feature NOAA S-57 hazard classification (`4,332` charted wrecks, ROC-AUC `0.826`).
+* **Drift & Bathymetry Residual Modeling**: Top-3 causal physics baselines paired with cross-validated `Ridge`, `LASSO`, and `Huber` residual models on 6,004 NOAA GDP drifter legs (`GroupKFold` by buoy) and 1,109 directly sounded shipwrecks evaluated under outer $1^\circ \times 1^\circ$ spatial-block cross-validation without raw coordinates or post-survey `CATWRK` features.
+* **Scenario Weighting & Casualty Classifiers**: Inner-CV calibrated Top-3 scenario rankers, tree-ensemble drift residuals ($R^2 = 0.770$, `9.58–9.59 km` mean error), dual strictly-pre-loss (`0.794` reef ROC-AUC) vs. site-context (`0.800` reef ROC-AUC) casualty-fate classification (`783` vessels), and spatial-block physical-feature NOAA S-57 hazard classification (`4,339` charted wrecks, ROC-AUC `0.810`).
 
 ---
 
 ## 11. Supervised Retraining Pipeline (`retrain_pipeline.py`)
 
-Retrains `DynamicFounderingModel` (strictly pre-loss empirical outcome mode), `ConvoyBreakdownGNN`, `DriftResidualCorrector`, and `InverseBacktrackModel` on the 572 natural marine casualties (`428` train / `144` test after excluding scuttled and combat losses), 6,004 NOAA GDP drift pairs, and 48 provenance-verified paired found wrecks (28 calibration + 10 withheld benchmarks + 10 withheld blind holdouts), saving checkpoints and out-of-sample blind localization metrics to `data/processed/`.
+Retrains `DynamicFounderingModel` (strictly pre-loss monotone empirical outcome mode, saved as pure UTF-8 JSON `foundering_model.json`), `ConvoyBreakdownGNN` (`convoy_gnn.pt`), `DriftResidualCorrector` (`drift_residual_model.json`), and `InverseBacktrackModel` (`inverse_backtracker_model.json`) on the 563 non-benchmark natural marine casualties (`421` train / `142` test after excluding benchmark, holdout, scuttled, and combat losses), 6,004 NOAA GDP drift pairs, and 78 provenance-verified paired found wrecks (55 calibration + 10 withheld benchmarks + 13 withheld blind holdouts), saving checkpoints and out-of-sample blind localization metrics to `data/processed/`.

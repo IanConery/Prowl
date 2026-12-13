@@ -9,6 +9,7 @@ description: >-
 sources:
   - NTSB Marine Accident Report MAR-17/01 (SS El Faro)
   - NOAA IBTrACS v04r01 Hurricane Joaquin (2015)
+  - NTSB / WHOI RV Atlantis Sentry AUV seafloor survey (Oct 31, 2015, 4,694 m depth)
 vessel:
   preset_name: modern_container
   length_m: 240.8
@@ -54,12 +55,13 @@ environment:
     r_max_km: 27.8
 downstream_evidence:
   description: >-
-    USCG HC-130 sighted 225-sq-mi debris field, containers & life ring SSW of
-    sinking site (Oct 3-4, 2015)
+    USCG HC-130 Oct 3, 2015 (~48 h post-sinking) sighted 225-sq-mi floating
+    debris field, containers & life ring SSW of Crooked Island Passage
   lat: 23.47
   lon: -73.95
-  hours_after_sink: 3.0
-  uncertainty_m: 6000.0
+  hours_after_sink: 48.0
+  uncertainty_m: 15000.0
 ground_truth:
   lat: 23.5967
   lon: -73.8933
+  discovery_notes: NTSB / WHOI RV Atlantis Sentry AUV seafloor survey (Oct 31, 2015, 4,694 m depth)

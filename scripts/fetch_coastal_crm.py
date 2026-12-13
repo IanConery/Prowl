@@ -189,14 +189,22 @@ def _export_f32_grid(
         "f": "image",
     })
     req = urllib.request.Request(f"{service_url}?{params}", headers={"User-Agent": "smd-drift/1.0"})
+    max_bytes = 64 * 1024 * 1024
     with urllib.request.urlopen(req, timeout=35) as resp:
-        raw = resp.read()
+        raw = resp.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError(f"Coastal DEM tile response exceeded {max_bytes} bytes")
     im = Image.open(io.BytesIO(raw))
     # Raster row 0 is northern boundary (lat_max); flip vertically so index 0 is lat_min (ascending)
     return np.flipud(np.asarray(im, dtype=np.float32))
 
 
-def main() -> int:
+def main(argv: List[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Fetch NOAA CUDEM (~10 m) and CRM (~90 m) coastal bathymetry tiles.")
+    parser.add_argument("--out", default=DEFAULT_CRM_TILES_PATH, help="Output .npz path.")
+    args = parser.parse_args(argv)
     fetched: List[Dict[str, object]] = []
     for sp in COASTAL_TILE_SPECS:
         lat_min = float(sp["lat_min"])
@@ -238,7 +246,7 @@ def main() -> int:
             f"depth=[{float(depth_m.min()):.1f}, {float(depth_m.max()):.1f}] m"
         )
 
-    out = save_coastal_crm_tiles(fetched, DEFAULT_CRM_TILES_PATH)
+    out = save_coastal_crm_tiles(fetched, args.out)
     size_mb = out.stat().st_size / (1024.0 * 1024.0)
     print(f"Saved {len(fetched)} 3-arc-second (~90 m) CRM tiles -> {out} ({size_mb:.2f} MB)")
     return 0

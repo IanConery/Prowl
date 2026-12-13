@@ -438,7 +438,14 @@ class HistoricalBenchmarkRunner:
             u10 = w.u10_wind_m_s if w.u10_wind_m_s is not None else -6.0
             v10 = w.v10_wind_m_s if w.v10_wind_m_s is not None else -1.5
             hs, tp, _ = _derive_wind_sea_state(u10, v10)
-            drift_h = max(1.0, w.drift_hours_est) if w.anchor_type == "lkp" else 1.5
+            # Respect 0 h immediate SPS sinkings (0.20 h descent window) vs true multi-hour LKP surface drift
+            drift_h = max(0.5, float(w.drift_hours_est)) if w.anchor_type == "lkp" else max(0.20, float(w.drift_hours_est))
+            if w.anchor_type == "sps":
+                prior_std_nmi = 1.8 if w.year >= 1975 else 2.8
+                naive_r_nmi = 8.0 if w.year >= 1975 else 12.0
+            else:
+                prior_std_nmi = 3.2 if w.year >= 1975 else 4.5
+                naive_r_nmi = 15.0 if w.year >= 1975 else 20.0
             target = HistoricalWreckTarget(
                 name=w.vessel_name,
                 year=w.year,
@@ -448,20 +455,20 @@ class HistoricalBenchmarkRunner:
                 lkp_lon=w.anchor_lon,
                 ground_truth_lat=w.resting_lat,
                 ground_truth_lon=w.resting_lon,
-                water_depth_m=w.water_depth_m,
+                water_depth_m=max(10.0, w.water_depth_m),
                 drift_duration_hours=drift_h,
-                naive_uncertainty_radius_nmi=20.0,
+                naive_uncertainty_radius_nmi=naive_r_nmi,
                 historical_storm=None,
                 description=w.anchor_source,
                 u10_wind_m_s=u10,
                 v10_wind_m_s=v10,
                 wave_height_hs_m=hs,
                 wave_period_tp_s=tp,
-                initial_damage_fraction=0.50,
+                initial_damage_fraction=0.75 if w.anchor_type == "sps" else 0.50,
                 epistemic_prior=EpistemicPrior(
                     source_credibility_tier=2,
                     provenance_type="hydrographic_paired_sinking_fix",
-                    spatial_prior_std_nmi=4.0,
+                    spatial_prior_std_nmi=prior_std_nmi,
                 ),
                 downstream_evidence=None,
                 is_missing_target=False,

@@ -490,6 +490,44 @@ class RoadsteadNetworkBuilder:
 
 
 _SHELTER_NODES_CACHE: Optional[Tuple[RoadsteadNode, ...]] = None
+_SUBMERGED_PORT_DESTRUCTION_YEARS: Dict[str, int] = {
+    "nombre_de_dios": 1596,
+    "port_royal": 1692,
+}
+
+
+def is_roadstead_extant(node: RoadsteadNode, year: Optional[int] = None) -> bool:
+    """Return True if a roadstead/harbor was active and not yet destroyed/submerged in ``year``."""
+    if node.node_type != "submerged_port":
+        return True
+    if year is None:
+        return False
+    max_yr = _SUBMERGED_PORT_DESTRUCTION_YEARS.get(node.node_id.lower().strip(), 1700)
+    return int(year) <= max_yr
+
+
+def roadstead_shelter_quality_factor(
+    node: RoadsteadNode,
+    wind_from_bearing_deg: float,
+    wind_speed_ms: float,
+) -> float:
+    """Evaluate anchorage holding quality and windward lee protection factor."""
+    hq = (node.holding_quality or "good").lower().strip()
+    if hq == "excellent":
+        qual = 1.15
+    elif hq == "good" or hq == "submerged":
+        qual = 1.00
+    elif hq == "fair":
+        qual = 0.50 if wind_speed_ms >= 22.0 else 0.78
+    else:
+        qual = 0.35 if wind_speed_ms >= 22.0 else 0.55
+
+    if node.shelter_bearing_deg is not None:
+        # shelter_bearing_deg encodes the wind-from azimuth against which the harbor offers primary lee
+        lee_align = math.cos(math.radians(wind_from_bearing_deg - float(node.shelter_bearing_deg)))
+        lee_factor = 0.72 + 0.28 * max(-1.0, min(1.0, lee_align))
+        qual *= max(0.42, lee_factor)
+    return qual
 
 
 def get_shelter_roadsteads(
@@ -528,6 +566,8 @@ def compute_tactical_seamanship_velocity(
     damage_fraction: float = 0.0,
     depth_sampler: Optional[Callable[[float, float], float]] = None,
     shelter_nodes: Optional[Tuple[RoadsteadNode, ...]] = None,
+    year: Optional[int] = None,
+    coastline_mask: Optional[Any] = None,
 ) -> Tuple[float, float]:
     """Compute pre-derelict tactical steering velocity (lee-shore clawing-off or roadstead refuge).
 
@@ -589,10 +629,13 @@ def compute_tactical_seamanship_velocity(
     # 2. Downwind Hurricane Roadstead / Harbor Refuge Seeking
     nodes = shelter_nodes if shelter_nodes is not None else get_shelter_roadsteads()
     downwind_bearing_deg = (math.degrees(math.atan2(ux_dw, uy_dw)) + 360.0) % 360.0
+    wind_from_deg = (downwind_bearing_deg + 180.0) % 360.0
     best_score = 0.0
     best_vec: Tuple[float, float] = (0.0, 0.0)
 
     for node in nodes:
+        if not is_roadstead_extant(node, year):
+            continue
         if abs(node.latitude - lat) > 0.90 or abs(node.longitude - lon) > 0.95:
             continue
         dist_km = haversine_distance_m(lat, lon, node.latitude, node.longitude) / 1000.0
@@ -602,14 +645,24 @@ def compute_tactical_seamanship_velocity(
         ang_diff = abs(((brg - downwind_bearing_deg + 180.0) % 360.0) - 180.0)
         if ang_diff > max_shelter_angle_deg:
             continue
+        if coastline_mask is not None:
+            end_la = lat + 0.88 * (node.latitude - lat)
+            end_lo = lon + 0.88 * (node.longitude - lon)
+            if coastline_mask.segment_crosses_land(lat, lon, end_la, end_lo):
+                continue
         if depth_sampler is not None:
-            mid_lat = 0.5 * (lat + node.latitude)
-            mid_lon = 0.5 * (lon + node.longitude)
-            if float(depth_sampler(mid_lat, mid_lon)) <= 1.25 * profile.draft_meters:
+            blocked_shoal = False
+            for frac in (0.25, 0.50, 0.75):
+                chk_la = lat + frac * (node.latitude - lat)
+                chk_lo = lon + frac * (node.longitude - lon)
+                if float(depth_sampler(chk_la, chk_lo)) <= 1.25 * profile.draft_meters:
+                    blocked_shoal = True
+                    break
+            if blocked_shoal:
                 continue
         proximity_w = 1.0 - (dist_km / 88.0)
         angle_w = math.cos(math.radians(0.5 * ang_diff))
-        hold_bonus = 1.12 if node.holding_quality == "excellent" else 1.0
+        hold_bonus = roadstead_shelter_quality_factor(node, wind_from_deg, wspd)
         score = proximity_w * angle_w * hold_bonus
         if score > best_score:
             best_score = score

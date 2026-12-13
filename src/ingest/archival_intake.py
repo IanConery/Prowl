@@ -8,9 +8,11 @@ Connects:
   5. Automatic NOAA ETOPO bathymetry & AOML monthly current lookup
 """
 
+import ipaddress
 import json
-import re
 from pathlib import Path
+import re
+import socket
 from typing import Any, Dict, Optional
 import unicodedata
 import urllib.parse
@@ -29,7 +31,11 @@ from src.ingest.dossier import (
 )
 from src.ingest.epistemic import calibrate_epistemic_prior
 from src.ingest.judge import evaluate_extraction_quality
-from src.ingest.parser import extract_coords_from_text, heuristic_text_parser, strip_llm_json
+from src.ingest.parser import (
+    extract_coords_from_text,
+    heuristic_text_parser,
+    query_openai_chat_json,
+)
 from src.ingest.schemas import VesselExtractionRecord
 from src.profiles.vessel_class import RigType
 from src.modules.data_loaders import (
@@ -364,31 +370,20 @@ def _query_local_llm_for_dossier(
         "Keys: vessel_name (str), year (int|null), loss_date_iso (YYYY-MM-DD|null), "
         "location_description (str|null), lkp_lat (float|null), lkp_lon (float|null), "
         "length_m (float|null), beam_m (float|null), draft_m (float|null), displacement_tonnes (float|null), "
-        "is_modern (bool), mast_count (int), rig_type ('square'|'fore_and_aft'|'unmasted_power'), "
-        "cause_of_loss (str|null), debris_description (str|null), credibility_tier (1|2|3).\n\n"
+        "is_modern (bool|null), mast_count (int|null), rig_type ('square'|'fore_and_aft'|'unmasted_power'|null), "
+        "cause_of_loss (str|null), debris_description (str|null), credibility_tier (1|2|3|null).\n\n"
         f"TEXT:\n{raw_text[:4500]}"
     )
-    url = f"{base_url.rstrip('/')}/chat/completions"
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": "You are a maritime historian extracting strictly grounded JSON."},
-            {"role": "user", "content": prompt},
-        ],
-        "temperature": 0.0,
-        "max_tokens": 512,
-    }
-    try:
-        resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
-        if resp.status_code != 200:
-            return None
-        content = resp.json()["choices"][0]["message"]["content"]
-        return strip_llm_json(content)
-    except Exception:
-        return None
+    return query_openai_chat_json(
+        system_prompt="You are a maritime historian extracting strictly grounded JSON.",
+        user_prompt=prompt,
+        endpoint_url=base_url,
+        model_name=model,
+        api_key=api_key,
+        timeout_s=timeout,
+        temperature=0.0,
+        max_tokens=512,
+    )
 
 
 _extract_coords_from_text = extract_coords_from_text
@@ -449,23 +444,29 @@ def draft_dossier_from_text(
         }
 
     v_name = str(extracted.get("vessel_name") or heur_rec.vessel_name or "Historical Vessel")
-    year = int(extracted["year"]) if extracted.get("year") else (heur_rec.wreck_year or 1850)
-    is_mod = bool(extracted.get("is_modern", heur_rec.is_modern))
-    masts = int(extracted.get("mast_count", 0 if is_mod else heur_rec.mast_count))
+    raw_yr = extracted.get("year")
+    year = int(raw_yr) if raw_yr is not None else (heur_rec.wreck_year or 1850)
+    raw_mod = extracted.get("is_modern")
+    is_mod = bool(raw_mod) if raw_mod is not None else heur_rec.is_modern
+    raw_masts = extracted.get("mast_count")
+    masts = int(raw_masts) if raw_masts is not None else (0 if is_mod else heur_rec.mast_count)
     rig = str(extracted.get("rig_type") or ("unmasted_power" if is_mod else heur_rec.rig_type.value))
     if rig not in ("square", "fore_and_aft", "unmasted_power"):
         rig = "unmasted_power" if is_mod else "square"
 
     # Verify extracted attributes with Kev/Jev / physical rule judge and calibrate EpistemicPrior
+    raw_ton = extracted.get("displacement_tonnes")
+    raw_draft = extracted.get("draft_m")
+    raw_len = extracted.get("length_m")
     candidate_rec = VesselExtractionRecord(
         vessel_name=v_name,
         wreck_year=year,
-        mast_count=masts,
+        mast_count=max(0, masts),
         rig_type=RigType(rig),
         is_modern=is_mod,
-        tonnage=float(extracted["displacement_tonnes"]) if extracted.get("displacement_tonnes") else None,
-        draft_meters=float(extracted["draft_m"]) if extracted.get("draft_m") else None,
-        length_m=float(extracted["length_m"]) if extracted.get("length_m") else None,
+        tonnage=float(raw_ton) if raw_ton is not None and float(raw_ton) >= 0.0 else None,
+        draft_meters=float(raw_draft) if raw_draft is not None and float(raw_draft) > 0.0 else None,
+        length_m=float(raw_len) if raw_len is not None and float(raw_len) > 0.0 else None,
         loss_narrative=raw_text.strip(),
     )
     judge_eval = evaluate_extraction_quality(raw_text, candidate_rec, use_remote_judge=use_llm)
@@ -492,7 +493,8 @@ def draft_dossier_from_text(
     lat = extracted.get("lkp_lat")
     lon = extracted.get("lkp_lon")
     loc_desc = str(extracted.get("location_description") or "")
-    raw_tier = int(extracted["credibility_tier"]) if extracted.get("credibility_tier") else int(judge_eval.assigned_tier)
+    ext_tier = extracted.get("credibility_tier")
+    raw_tier = int(ext_tier) if ext_tier is not None else int(judge_eval.assigned_tier)
     tier = min(3, max(1, raw_tier))
     if judge_eval.hallucination_detected:
         tier = max(tier, 2)
@@ -551,6 +553,84 @@ def draft_dossier_from_text(
     )
 
 
+_MAX_ARCHIVAL_URL_BYTES = 2 * 1024 * 1024
+
+
+def _validate_public_http_url(url: str, allow_private_hosts: bool = False) -> urllib.parse.ParseResult:
+    """Validate HTTP(S) scheme, reject credentials, and block SSRF to loopback/private/link-local IPs."""
+    parsed = urllib.parse.urlparse(url.strip())
+    if parsed.scheme not in ("https", "http"):
+        raise ValueError(f"Unsupported URL scheme '{parsed.scheme}'; only http and https are permitted.")
+    if parsed.username or parsed.password:
+        raise ValueError("URLs containing userinfo credentials are not permitted.")
+    host = parsed.hostname
+    if not host:
+        raise ValueError("URL must specify a valid hostname.")
+
+    if not allow_private_hosts:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        try:
+            infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+        except socket.gaierror as exc:
+            raise ValueError(f"Unable to resolve hostname '{host}': {exc}") from exc
+        if not infos:
+            raise ValueError(f"Hostname '{host}' resolved to zero addresses.")
+        for info in infos:
+            ip_str = info[4][0]
+            ip_obj = ipaddress.ip_address(ip_str)
+            if (
+                ip_obj.is_private
+                or ip_obj.is_loopback
+                or ip_obj.is_link_local
+                or ip_obj.is_multicast
+                or ip_obj.is_reserved
+                or ip_obj.is_unspecified
+            ):
+                raise ValueError(f"Refusing request to non-public IP address ({ip_str}) for host '{host}'.")
+    return parsed
+
+
+def _fetch_bounded_http_bytes(
+    url: str,
+    headers: Dict[str, str],
+    timeout: float,
+    params: Optional[Dict[str, str]] = None,
+    max_bytes: int = _MAX_ARCHIVAL_URL_BYTES,
+    allow_private_hosts: bool = False,
+    max_redirects: int = 3,
+) -> tuple[bytes, str]:
+    """Fetch HTTP(S) body with SSRF redirect checks and strict streamed byte ceiling."""
+    cur_url = url
+    cur_params = params
+    for _ in range(max_redirects + 1):
+        _validate_public_http_url(cur_url, allow_private_hosts=allow_private_hosts)
+        with requests.get(
+            cur_url,
+            params=cur_params,
+            headers=headers,
+            timeout=timeout,
+            stream=True,
+            allow_redirects=False,
+        ) as resp:
+            if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("Location"):
+                cur_url = urllib.parse.urljoin(cur_url, resp.headers["Location"])
+                cur_params = None
+                continue
+            resp.raise_for_status()
+            chunks = []
+            total = 0
+            for chunk in resp.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError(f"Remote response exceeded maximum allowed size ({max_bytes} bytes).")
+                chunks.append(chunk)
+            encoding = resp.encoding or "utf-8"
+            return b"".join(chunks), encoding
+    raise ValueError(f"Too many HTTP redirects (> {max_redirects}) fetching '{url}'.")
+
+
 def draft_dossier_from_url(
     url: str,
     use_llm: bool = False,
@@ -558,29 +638,50 @@ def draft_dossier_from_url(
     model: Optional[str] = None,
     timeout: float = 15.0,
     allow_reanalysis_network: bool = True,
+    max_bytes: int = _MAX_ARCHIVAL_URL_BYTES,
+    allow_private_hosts: bool = False,
 ) -> WreckCaseDossier:
-    """Fetch an archival/Wikipedia URL and draft an auditable YAML WreckCaseDossier."""
+    """Fetch an archival/Wikipedia URL safely and draft an auditable YAML WreckCaseDossier."""
     headers = {"User-Agent": "StochasticMarineDrift/0.1 (historical-maritime-research)"}
-    parsed = urllib.parse.urlparse(url)
+    parsed = _validate_public_http_url(url, allow_private_hosts=allow_private_hosts)
+    host = (parsed.hostname or "").lower()
+    is_wikipedia_host = host == "wikipedia.org" or host.endswith(".wikipedia.org")
     text = ""
-    if "wikipedia.org" in parsed.netloc and "/wiki/" in parsed.path:
-        title = parsed.path.split("/wiki/", 1)[1]
-        api_url = (
-            f"https://{parsed.netloc}/w/api.php?action=query&prop=extracts&explaintext=1"
-            f"&format=json&titles={title}"
-        )
-        resp = requests.get(api_url, headers=headers, timeout=timeout)
-        resp.raise_for_status()
-        pages = resp.json().get("query", {}).get("pages", {})
-        for p in pages.values():
-            text = p.get("extract", "")
-            if text:
-                break
+    if is_wikipedia_host and "/wiki/" in parsed.path:
+        raw_title = parsed.path.split("/wiki/", 1)[1].strip("/")
+        title = urllib.parse.unquote(raw_title)
+        if title:
+            api_url = f"{parsed.scheme}://{host}/w/api.php"
+            raw_bytes, enc = _fetch_bounded_http_bytes(
+                api_url,
+                headers=headers,
+                timeout=timeout,
+                params={
+                    "action": "query",
+                    "prop": "extracts",
+                    "explaintext": "1",
+                    "format": "json",
+                    "titles": title,
+                },
+                max_bytes=max_bytes,
+                allow_private_hosts=allow_private_hosts,
+            )
+            pages = json.loads(raw_bytes.decode(enc, errors="replace")).get("query", {}).get("pages", {})
+            for p in pages.values():
+                text = p.get("extract", "")
+                if text:
+                    break
     if not text:
-        resp = requests.get(url, headers=headers, timeout=timeout)
-        resp.raise_for_status()
+        raw_bytes, enc = _fetch_bounded_http_bytes(
+            url,
+            headers=headers,
+            timeout=timeout,
+            max_bytes=max_bytes,
+            allow_private_hosts=allow_private_hosts,
+        )
+        raw_html = raw_bytes.decode(enc, errors="replace")
         # Lightweight HTML tag strip
-        body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", resp.text, flags=re.DOTALL | re.I)
+        body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw_html, flags=re.DOTALL | re.I)
         text = re.sub(r"<[^>]+>", " ", body)
         text = re.sub(r"\s+", " ", text).strip()
 

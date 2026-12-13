@@ -47,6 +47,7 @@ vessel:
   is_modern: true
   mast_count: 0
   rig_type: unmasted_power
+  cargo_density_class: dense_bullion_ore
 lkp:
   lat: 24.55
   lon: -83.15
@@ -71,9 +72,11 @@ environment:
   deep_current_v_m_s: -0.02
 downstream_evidence:
   description: >-
-    USCG debris recovery (lifejackets, foghorn, nameplate board, shirt)
-    12-15 nmi SW of Key West (Feb 20, 1963)
+    USCG floating debris cluster (lifejackets, foghorn, nameplate board, shirt)
+    recovered 12-15 nmi SW of Key West (Feb 20, 1963; effective ~36 h open-Strait
+    drift window accounting for Tortugas countercurrent retention / delayed release
+    per USCG 1964 MBI analysis)
   lat: 24.35
   lon: -81.95
-  hours_after_sink: 32.0
-  uncertainty_m: 10000.0
+  hours_after_sink: 36.0
+  uncertainty_m: 14000.0

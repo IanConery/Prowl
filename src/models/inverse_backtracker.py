@@ -22,7 +22,6 @@ import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-import joblib
 import numpy as np
 import pandas as pd
 
@@ -53,7 +52,15 @@ from src.profiles.vessel_class import RigType, VesselProfile
 from src.utils.geo import METERS_PER_DEGREE_LAT, haversine_distance_m, lat_lon_to_meters_offsets
 
 DEFAULT_PAIRED_WRECKS_PATH = "data/paired_found_wrecks.json"
-DEFAULT_INVERSE_MODEL_PATH = "data/processed/inverse_backtracker_model.pkl"
+DEFAULT_INVERSE_MODEL_PATH = "data/processed/inverse_backtracker_model.json"
+
+
+def _subsurface_column_current_scale(water_depth_m: float) -> float:
+    """Depth-integrated baroclinic current attenuation factor relative to 0 m surface flow."""
+    d = max(0.0, float(water_depth_m))
+    if d <= 100.0:
+        return 1.0
+    return (100.0 + 0.35 * (d - 100.0)) / d
 
 
 @dataclass(frozen=True)
@@ -243,9 +250,11 @@ def _resolve_wreck_environment(
                             u_wind, v_wind, u_cyc, v_cyc, dist_to_eye_km=eye_info[0], r_max_km=eye_info[1]
                         )
 
-    depth = wreck.water_depth_m
-    if depth <= 0.0 and bathy_grid is not None:
-        depth = max(2.0, float(bathy_grid.sample_depth_bilinear(anc_lat, anc_lon)))
+    if bathy_grid is not None:
+        sampled_d = float(bathy_grid.sample_depth_bilinear(anc_lat, anc_lon))
+        depth = sampled_d if (math.isfinite(sampled_d) and sampled_d > 0.0) else max(2.0, wreck.water_depth_m)
+    else:
+        depth = max(2.0, wreck.water_depth_m)
 
     return {
         "u_curr": float(u_curr),
@@ -285,10 +294,11 @@ def _fit_surface_parameters(
         rev_dx, rev_dy = w.observed_reverse_offset_m
         fwd_dx, fwd_dy = -rev_dx, -rev_dy
 
-        # Subtract subsurface descent current drift using cargo-adjusted terminal descent velocity
+        # Subtract subsurface descent current drift using cargo-adjusted terminal descent & depth-tapered current
         t_desc = env["depth_m"] / max(0.3, w.profile.effective_terminal_descent_rate())
-        sub_dx = beta_sub * env["u_curr"] * t_desc
-        sub_dy = beta_sub * env["v_curr"] * t_desc
+        col_sc = _subsurface_column_current_scale(env["depth_m"])
+        sub_dx = beta_sub * (env["u_curr"] * col_sc) * t_desc
+        sub_dy = beta_sub * (env["v_curr"] * col_sc) * t_desc
 
         rw = w.profile.windage_ratio
         uw, vw = env["u_wind"], env["v_wind"]
@@ -373,8 +383,9 @@ class InverseBacktrackModel:
         v_surf = self.c_curr * v_curr + k_eff * rw * v_w_rot
 
         t_desc = max(0.0, water_depth_m) / max(0.3, profile.effective_terminal_descent_rate())
-        sub_dx = self.beta_subsurface * u_curr * t_desc
-        sub_dy = self.beta_subsurface * v_curr * t_desc
+        col_sc = _subsurface_column_current_scale(water_depth_m)
+        sub_dx = self.beta_subsurface * (u_curr * col_sc) * t_desc
+        sub_dy = self.beta_subsurface * (v_curr * col_sc) * t_desc
 
         # Reverse displacement is negative forward displacement
         rev_dx = -(u_surf * dt_s + sub_dx)
@@ -461,7 +472,7 @@ class InverseBacktrackModel:
                     )
                     if eye_info is not None:
                         u_w_loc, v_w_loc = blend_cyclone_and_ambient_wind(
-                            u_wind, v_wind, u_cyc_mid, v_cyc_mid, dist_to_eye_km=eye_info[0], r_max_km=eye_info[1]
+                            u_w_loc, v_w_loc, u_cyc_mid, v_cyc_mid, dist_to_eye_km=eye_info[0], r_max_km=eye_info[1]
                         )
 
                 rev_dx, rev_dy = self.predict_reverse_offset_m(
@@ -556,13 +567,12 @@ class InverseBacktrackModel:
         for w, env in sps_samples:
             rev_dx, rev_dy = w.observed_reverse_offset_m
             sps_offsets_m.append(math.hypot(rev_dx, rev_dy))
-            t_desc = env["depth_m"] / max(0.3, w.profile.terminal_descent_rate_m_s)
-            cdx, cdy = env["u_curr"] * t_desc, env["v_curr"] * t_desc
+            t_desc = env["depth_m"] / max(0.3, w.profile.effective_terminal_descent_rate())
+            col_sc = _subsurface_column_current_scale(env["depth_m"])
+            cdx, cdy = (env["u_curr"] * col_sc) * t_desc, (env["v_curr"] * col_sc) * t_desc
             # Forward offset is -rev_offset
             num += (-rev_dx * cdx) + (-rev_dy * cdy)
             den += (cdx * cdx) + (cdy * cdy)
-            if env["depth_m"] >= 100.0:
-                sps_depth_ratios.append(math.hypot(rev_dx, rev_dy) / env["depth_m"])
 
         self.beta_subsurface = float(np.clip(num / max(1e-6, den), 0.0, 1.5))
         if sps_offsets_m:
@@ -574,8 +584,14 @@ class InverseBacktrackModel:
             ]
             if shallow_offs:
                 self.sps_sigma_base_m = float(np.clip(np.median(shallow_offs) * 1.4826, 600.0, 2500.0))
+            for w, env in sps_samples:
+                if env["depth_m"] >= 100.0:
+                    off_m = math.hypot(*w.observed_reverse_offset_m)
+                    excess_m = math.sqrt(max(0.0, off_m * off_m - self.sps_sigma_base_m * self.sps_sigma_base_m))
+                    m_sc = min(1.5, max(0.6, (500.0 / max(20.0, w.profile.displacement_tonnes)) ** (1.0 / 6.0)))
+                    sps_depth_ratios.append(excess_m / max(10.0, env["depth_m"] * m_sc))
             if sps_depth_ratios:
-                self.sps_sigma_per_depth_m = float(np.clip(np.median(sps_depth_ratios), 0.15, 1.5))
+                self.sps_sigma_per_depth_m = float(np.clip(np.median(sps_depth_ratios) * 1.4826, 0.15, 1.5))
 
         # 2. Fit shared universal windage & current parameters + partially pooled timber/sail multiplier
         self.c_curr, self.k_windage, self.deflection_deg = _fit_surface_parameters(
@@ -602,6 +618,13 @@ class InverseBacktrackModel:
 
             train_fold = [item for k, item in enumerate(lkp_samples) if k != idx]
             c_f, k_f, d_f = _fit_surface_parameters(train_fold, beta_sub=self.beta_subsurface)
+            fold_sail = [(w, e) for w, e in train_fold if not w.profile.is_modern and w.profile.mast_count > 0]
+            if fold_sail:
+                _, k_sf, _ = _fit_surface_parameters(fold_sail, beta_sub=self.beta_subsurface, ridge_alpha=0.60)
+                om_f = len(fold_sail) / (len(fold_sail) + 6.0)
+                sail_mult_f = float(np.clip(1.0 + om_f * ((k_sf / max(1e-5, k_f)) - 1.0), 0.80, 1.25))
+            else:
+                sail_mult_f = 1.0
             fold_model = InverseBacktrackModel(
                 c_curr=c_f,
                 k_windage=k_f,
@@ -609,6 +632,7 @@ class InverseBacktrackModel:
                 beta_subsurface=self.beta_subsurface,
                 sps_sigma_base_m=self.sps_sigma_base_m,
                 sps_sigma_per_depth_m=self.sps_sigma_per_depth_m,
+                timber_sail_windage_mult=sail_mult_f,
             )
             p_dx, p_dy = fold_model.predict_reverse_offset_m(
                 profile=w_val.profile,
@@ -699,31 +723,44 @@ class InverseBacktrackModel:
         return self
 
     def save(self, path: str | Path = DEFAULT_INVERSE_MODEL_PATH) -> Path:
-        """Persist calibrated inverse model parameters as a portable state dictionary."""
+        """Persist calibrated inverse model parameters as a safe UTF-8 JSON file (zero pickle)."""
         out = Path(path)
         out.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            "c_curr": self.c_curr,
-            "k_windage": self.k_windage,
-            "deflection_deg": self.deflection_deg,
-            "beta_subsurface": self.beta_subsurface,
-            "sps_sigma_base_m": self.sps_sigma_base_m,
-            "sps_sigma_per_depth_m": self.sps_sigma_per_depth_m,
-            "lkp_sigma_per_hour_m": self.lkp_sigma_per_hour_m,
-            "timber_sail_windage_mult": self.timber_sail_windage_mult,
+            "format_version": 2,
+            "c_curr": float(self.c_curr),
+            "k_windage": float(self.k_windage),
+            "deflection_deg": float(self.deflection_deg),
+            "beta_subsurface": float(self.beta_subsurface),
+            "sps_sigma_base_m": float(self.sps_sigma_base_m),
+            "sps_sigma_per_depth_m": float(self.sps_sigma_per_depth_m),
+            "lkp_sigma_per_hour_m": float(self.lkp_sigma_per_hour_m),
+            "timber_sail_windage_mult": float(self.timber_sail_windage_mult),
             "metrics": self.metrics,
         }
-        joblib.dump(payload, out)
+        out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return out
 
     @classmethod
     def load(cls, path: str | Path = DEFAULT_INVERSE_MODEL_PATH) -> "InverseBacktrackModel":
-        """Load persisted InverseBacktrackModel state dictionary."""
+        """Load persisted InverseBacktrackModel JSON state dictionary."""
         resolved = resolve_data_path(path)
-        payload = joblib.load(resolved)
-        if isinstance(payload, cls):
-            return payload
-        return cls(**payload)
+        if not resolved.exists():
+            raise FileNotFoundError(f"InverseBacktrackModel file not found: {resolved}")
+        payload = json.loads(resolved.read_text(encoding="utf-8"))
+        allowed = {
+            "c_curr",
+            "k_windage",
+            "deflection_deg",
+            "beta_subsurface",
+            "sps_sigma_base_m",
+            "sps_sigma_per_depth_m",
+            "lkp_sigma_per_hour_m",
+            "timber_sail_windage_mult",
+            "metrics",
+        }
+        clean_kwargs = {k: v for k, v in payload.items() if k in allowed}
+        return cls(**clean_kwargs)
 
 
 def train_and_save_inverse_backtracker(

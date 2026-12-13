@@ -15,7 +15,35 @@ logger = logging.getLogger(__name__)
 
 
 def extract_coords_from_text(text: str) -> Optional[Tuple[float, float]]:
-    """Extract (lat, lon) in decimal degrees from decimal-hemisphere or degrees-minutes archival notation."""
+    """Extract (lat, lon) in decimal degrees from DMS, degrees-minutes, or decimal-hemisphere archival notation."""
+    m_dms = re.search(
+        r"(\d{1,2})\s*°\s*(\d{1,2})\s*['′]\s*(\d{1,2}(?:\.\d+)?)\s*[\"″]?\s*([NS])[,;\s]+"
+        r"(\d{1,3})\s*°\s*(\d{1,2})\s*['′]\s*(\d{1,2}(?:\.\d+)?)\s*[\"″]?\s*([EW])",
+        text,
+        re.I,
+    )
+    if m_dms:
+        la = (
+            int(m_dms.group(1)) + int(m_dms.group(2)) / 60.0 + float(m_dms.group(3)) / 3600.0
+        ) * (1.0 if m_dms.group(4).upper() == "N" else -1.0)
+        lo = (
+            int(m_dms.group(5)) + int(m_dms.group(6)) / 60.0 + float(m_dms.group(7)) / 3600.0
+        ) * (1.0 if m_dms.group(8).upper() == "E" else -1.0)
+        if -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0:
+            return la, lo
+
+    m_dm = re.search(
+        r"(\d{1,2})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′]\s*([NS])[,;\s]+"
+        r"(\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′]\s*([EW])",
+        text,
+        re.I,
+    )
+    if m_dm:
+        la = (int(m_dm.group(1)) + float(m_dm.group(2)) / 60.0) * (1.0 if m_dm.group(3).upper() == "N" else -1.0)
+        lo = (int(m_dm.group(4)) + float(m_dm.group(5)) / 60.0) * (1.0 if m_dm.group(6).upper() == "E" else -1.0)
+        if -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0:
+            return la, lo
+
     m_dec = re.search(
         r"(\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])[,;\s]+(\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])",
         text,
@@ -27,15 +55,19 @@ def extract_coords_from_text(text: str) -> Optional[Tuple[float, float]]:
         if -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0:
             return la, lo
 
-    m_dm = re.search(
+    m_dm_loose = re.search(
         r"(\d{1,2})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′]?\s*([NS])[,;\s]+"
         r"(\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′]?\s*([EW])",
         text,
         re.I,
     )
-    if m_dm:
-        la = (int(m_dm.group(1)) + float(m_dm.group(2)) / 60.0) * (1.0 if m_dm.group(3).upper() == "N" else -1.0)
-        lo = (int(m_dm.group(4)) + float(m_dm.group(5)) / 60.0) * (1.0 if m_dm.group(6).upper() == "E" else -1.0)
+    if m_dm_loose:
+        la = (int(m_dm_loose.group(1)) + float(m_dm_loose.group(2)) / 60.0) * (
+            1.0 if m_dm_loose.group(3).upper() == "N" else -1.0
+        )
+        lo = (int(m_dm_loose.group(4)) + float(m_dm_loose.group(5)) / 60.0) * (
+            1.0 if m_dm_loose.group(6).upper() == "E" else -1.0
+        )
         if -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0:
             return la, lo
     return None
@@ -172,36 +204,34 @@ def strip_llm_json(raw: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def query_llm_host(
-    prompt: str,
+def query_openai_chat_json(
+    system_prompt: str,
+    user_prompt: str,
     endpoint_url: str,
     model_name: str,
     api_key: Optional[str] = None,
     timeout_s: float = 30.0,
+    temperature: float = 0.0,
+    max_tokens: Optional[int] = None,
+    use_json_response_format: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    """Query an OpenAI-compatible /v1/chat/completions endpoint (llama-server, vLLM, Ollama, HF)."""
+    """Shared OpenAI-compatible /v1/chat/completions JSON client with <think>/fence stripping."""
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    system_instruction = (
-        "You are an expert maritime archaeologist and naval architecture extractor. "
-        "Extract structured JSON adhering strictly to: vessel_name (str), wreck_year (int or null), "
-        "mast_count (int: 0, 1, 2, or 3), rig_type ('square', 'fore_and_aft', 'unmasted_power'), "
-        "is_modern (bool), tonnage (float or null), cargo_mass_category ('light', 'medium', 'heavy', 'precious_metals'), "
-        "buoyancy_factor (float 0.1-0.8), draft_meters (float or null), length_m (float or null), "
-        "lkp_lat (float or null), lkp_lon (float or null). Return ONLY raw JSON."
-    )
-
-    payload = {
+    payload: Dict[str, Any] = {
         "model": model_name,
         "messages": [
-            {"role": "system", "content": system_instruction},
-            {"role": "user", "content": prompt},
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
         ],
-        "response_format": {"type": "json_object"},
-        "temperature": 0.1,
+        "temperature": temperature,
     }
+    if max_tokens is not None:
+        payload["max_tokens"] = max_tokens
+    if use_json_response_format:
+        payload["response_format"] = {"type": "json_object"}
 
     try:
         url = f"{endpoint_url.rstrip('/')}/chat/completions"
@@ -210,10 +240,37 @@ def query_llm_host(
             content = resp.json()["choices"][0]["message"]["content"]
             return strip_llm_json(content)
     except Exception as exc:
-        logger.debug(f"LLM host query failed ({exc}); falling back to heuristic parser.")
+        logger.debug("LLM host query failed (%s); falling back to deterministic parser.", exc)
         return None
-
     return None
+
+
+def query_llm_host(
+    prompt: str,
+    endpoint_url: str,
+    model_name: str,
+    api_key: Optional[str] = None,
+    timeout_s: float = 30.0,
+) -> Optional[Dict[str, Any]]:
+    """Query an OpenAI-compatible /v1/chat/completions endpoint (llama-server, vLLM, Ollama, HF)."""
+    system_instruction = (
+        "You are an expert maritime archaeologist and naval architecture extractor. "
+        "Extract structured JSON adhering strictly to: vessel_name (str), wreck_year (int or null), "
+        "mast_count (int: 0, 1, 2, or 3), rig_type ('square', 'fore_and_aft', 'unmasted_power'), "
+        "is_modern (bool), tonnage (float or null), cargo_mass_category ('light', 'medium', 'heavy', 'precious_metals'), "
+        "buoyancy_factor (float 0.1-0.8), draft_meters (float or null), length_m (float or null), "
+        "lkp_lat (float or null), lkp_lon (float or null). Return ONLY raw JSON."
+    )
+    return query_openai_chat_json(
+        system_prompt=system_instruction,
+        user_prompt=prompt,
+        endpoint_url=endpoint_url,
+        model_name=model_name,
+        api_key=api_key,
+        timeout_s=timeout_s,
+        temperature=0.1,
+        use_json_response_format=True,
+    )
 
 
 def extract_vessel_record(

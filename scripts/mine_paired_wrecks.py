@@ -14,6 +14,7 @@ Enforces strict scientific quality gates:
      ERA5 (1940-present) or NOAA 20CRv3 (1836-1939) evaluated strictly at ``(anchor_lat, anchor_lon)``.
 """
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -1392,7 +1393,10 @@ def _load_canonical_benchmark_records(reanalysis: HistoricalReanalysisProvider) 
             "anchor_source": dossier.lkp.location_description or (dossier.sources[0] if dossier.sources else "Canonical YAML dossier LKP"),
             "resting_lat": round(dossier.ground_truth.lat, 6),
             "resting_lon": round(dossier.ground_truth.lon, 6),
-            "resting_source": dossier.sources[-1] if dossier.sources else "Confirmed archaeological seafloor survey",
+            "resting_source": (
+                dossier.ground_truth.discovery_notes
+                or (dossier.sources[-1] if dossier.sources else "Confirmed archaeological seafloor survey")
+            ),
             "water_depth_m": float(dossier.environment.water_depth_m),
             "drift_hours_est": float(dossier.lkp.drift_duration_hours),
             "length_m": round(prof.length_m, 1),
@@ -1422,11 +1426,36 @@ def _load_external_paired_json(path: Path) -> List[Dict[str, Any]]:
     return [dict(r) for r in recs if isinstance(r, dict)]
 
 
-def main() -> int:
-    include_llm_mined = ("--no-llm-mined" not in sys.argv) or ("--include-llm-mined" in sys.argv)
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Build provenance-cited paired found shipwrecks and train InverseBacktrackModel."
+    )
+    parser.add_argument(
+        "--out",
+        default=str(PAIRED_OUT_PATH),
+        help="Output path for paired_found_wrecks.json",
+    )
+    parser.add_argument(
+        "--no-llm-mined",
+        action="store_true",
+        help="Exclude LLM-mined paired wreck records.",
+    )
+    parser.add_argument(
+        "--include-llm-mined",
+        action="store_true",
+        help="Explicitly include LLM-mined paired wreck records (default).",
+    )
+    parser.add_argument(
+        "--allow-network",
+        action="store_true",
+        help="Allow live Open-Meteo / NOAA reanalysis queries for uncached dates.",
+    )
+    args = parser.parse_args(argv)
+    include_llm_mined = (not args.no_llm_mined) or args.include_llm_mined
+    paired_out = Path(args.out)
     etopo = load_etopo_bathymetry(resolve_best_bathymetry_path())
     coast = get_cached_coastline_mask()
-    reanalysis = HistoricalReanalysisProvider(allow_network=True)
+    reanalysis = HistoricalReanalysisProvider(allow_network=bool(args.allow_network))
 
     final_records: List[Dict[str, Any]] = []
     seen_keys = set()
@@ -1453,6 +1482,17 @@ def main() -> int:
         seen_ids.add(wid)
         if nk:
             seen_keys.add(nk)
+        yr_rec = int(rec["year"])
+        rec["era_group"] = "modern_20c" if yr_rec >= 1900 else "historical_pre1900"
+        vname_l = str(rec["vessel_name"]).lower()
+        if (
+            yr_rec >= 1920
+            and str(rec.get("hull_material", "steel")).lower() == "steel"
+            and not any(k in vname_l for k in ("replica", "bounty", "schooner", "bark", "barque", "tall ship"))
+        ):
+            rec["is_modern"] = True
+            rec["mast_count"] = 0
+            rec["rig_type"] = "unmasted_power"
         rec["benchmark_role"] = "blind_holdout" if wid in BLIND_HOLDOUT_IDS else "calibration"
         u10, v10, wind_src = rec.get("u10_wind_m_s"), rec.get("v10_wind_m_s"), rec.get("reanalysis_wind_source") or "climatology_fallback"
         # Preserve documented pre-1851 hurricane eyewitness vectors where IBTrACS does not exist
@@ -1627,18 +1667,22 @@ def main() -> int:
         },
         "records": final_records,
     }
-    PAIRED_OUT_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    from src.models.inverse_backtracker import InverseBacktrackModel, load_paired_found_wrecks
+    paired_out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    from src.models.inverse_backtracker import (
+        DEFAULT_INVERSE_MODEL_PATH,
+        InverseBacktrackModel,
+        load_paired_found_wrecks,
+    )
 
-    inv_out = REPO_ROOT / "data/processed/inverse_backtracker_model.pkl"
+    inv_out = REPO_ROOT / DEFAULT_INVERSE_MODEL_PATH
     inv_model = InverseBacktrackModel().fit(
-        load_paired_found_wrecks(PAIRED_OUT_PATH),
+        load_paired_found_wrecks(paired_out),
         exclude_blind_holdout=True,
         exclude_benchmarks=True,
     )
     inv_model.save(inv_out)
     print(
-        f"Wrote {len(final_records)} paired found wrecks -> {PAIRED_OUT_PATH} "
+        f"Wrote {len(final_records)} paired found wrecks -> {paired_out} "
         f"(calibration={n_cal}, curated_benchmark={n_bench}, blind_holdout={n_blind}, "
         f"SPS={n_sps}, LKP={n_lkp}, real ERA5/20CRv3 winds={n_rean})"
     )

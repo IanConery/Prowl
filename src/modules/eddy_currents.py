@@ -52,8 +52,17 @@ def _parse_utc_datetime(date_iso: str) -> Optional[dt.datetime]:
         return None
 
 
-def _eddy_cache_key(lat: float, lon: float, date_iso: str) -> str:
-    return f"{round(float(lat), 1):.1f},{round(float(lon), 1):.1f},{date_iso.strip()[:13]}"
+def _eddy_cache_key(
+    lat: float,
+    lon: float,
+    date_iso: str,
+    half_span_deg: float = 1.15,
+    stride: int = 2,
+) -> str:
+    return (
+        f"{round(float(lat), 1):.1f},{round(float(lon), 1):.1f},"
+        f"{date_iso.strip()[:13]},{round(float(half_span_deg), 2):.2f},{int(stride)}"
+    )
 
 
 def _serialize_3d_array(arr: np.ndarray) -> List[List[List[Optional[float]]]]:
@@ -109,8 +118,16 @@ class DailyEddyCurrentPatch:
             v_3d_m_s=_deserialize_3d_array(data["v_3d_m_s"]),
         )
 
-    def to_surface_and_3d_grids(self) -> Tuple[OceanCurrentGrid, OceanCurrent3DGrid]:
-        """Build an eddy-resolved surface OceanCurrentGrid and multi-depth OceanCurrent3DGrid."""
+    def to_surface_and_3d_grids(
+        self,
+        fallback_surface_grid: Optional[OceanCurrentGrid] = None,
+        fallback_3d_grid: Optional[OceanCurrent3DGrid] = None,
+    ) -> Tuple[OceanCurrentGrid, OceanCurrent3DGrid]:
+        """Build a surface OceanCurrentGrid and multi-depth OceanCurrent3DGrid with optional basin fallback."""
+        src_l = self.source.lower()
+        is_godas = src_l.startswith("noaa_godas")
+        # 0 m daily HYCOM velocity already includes wind-forced synoptic surface Ekman shear
+        has_synoptic_ekman = ("hycom" in src_l) and len(self.depths_m) > 0 and float(self.depths_m[0]) <= 2.0
         surf_grid = OceanCurrentGrid(
             lats=self.lats,
             lons=self.lons,
@@ -119,7 +136,9 @@ class DailyEddyCurrentPatch:
             max_coastal_search_deg=0.45,
             coastal_decay_deg=0.18,
             includes_climatological_ekman=True,
-            eddy_resolved=True,
+            includes_full_synoptic_ekman=has_synoptic_ekman,
+            eddy_resolved=(not is_godas),
+            fallback_grid=fallback_surface_grid,
         )
         grid_3d = OceanCurrent3DGrid(
             depths_m=self.depths_m,
@@ -127,6 +146,7 @@ class DailyEddyCurrentPatch:
             lons=self.lons,
             u_m_s=self.u_3d_m_s,
             v_m_s=self.v_3d_m_s,
+            fallback_3d_grid=fallback_3d_grid,
         )
         return surf_grid, grid_3d
 
@@ -250,16 +270,28 @@ class HistoricalEddyCurrentProvider:
         try:
             import netCDF4
 
-            t_ref = dt.datetime(1800, 1, 1, 0, 0, 0)
-            target_days = (target_dt - t_ref).total_seconds() / 86400.0
             u_url = f"{NOAA_GODAS_BASE}/ucur.{target_dt.year}.nc"
             v_url = f"{NOAA_GODAS_BASE}/vcur.{target_dt.year}.nc"
             span = max(1.8, half_span_deg)
             q_lon = lon % 360.0
 
             with netCDF4.Dataset(u_url) as dsu, netCDF4.Dataset(v_url) as dsv:
-                times = np.asarray(dsu.variables["time"][:], dtype=np.float64)
-                ti = int(np.argmin(np.abs(times - target_days)))
+                t_var = dsu.variables["time"]
+                times = np.asarray(t_var[:], dtype=np.float64)
+                if times.size == 0:
+                    return None
+                t_units = getattr(t_var, "units", "days since 1800-01-01 00:00:0.0")
+                t_cal = getattr(t_var, "calendar", "standard")
+                cf_dates = netCDF4.num2date(times, units=t_units, calendar=t_cal)
+                snap_dts = [
+                    dt.datetime(int(d.year), int(d.month), int(d.day), int(d.hour), int(d.minute), int(d.second))
+                    for d in np.ravel(cf_dates)
+                ]
+                diffs_s = [abs((d - target_dt).total_seconds()) for d in snap_dts]
+                ti = int(np.argmin(diffs_s))
+                if diffs_s[ti] > 45.0 * 86400.0:
+                    return None
+
                 depths = np.asarray(dsu.variables["level"][:], dtype=np.float64)
                 lats = np.asarray(dsu.variables["lat"][:], dtype=np.float64)
                 lons = np.asarray(dsu.variables["lon"][:], dtype=np.float64)
@@ -278,13 +310,18 @@ class HistoricalEddyCurrentProvider:
                 v_arr = np.ma.filled(np.ma.asarray(v_raw, dtype=np.float64), np.nan)
                 sub_lats = lats[i0:i1]
                 sub_lons = np.where(lons[j0:j1] > 180.0, lons[j0:j1] - 360.0, lons[j0:j1])
+                if np.any(np.diff(sub_lons) <= 0):
+                    order = np.argsort(sub_lons)
+                    sub_lons = sub_lons[order]
+                    u_arr = u_arr[:, :, order]
+                    v_arr = v_arr[:, :, order]
 
                 u_arr = np.where(np.abs(u_arr) < 10.0, u_arr, np.nan)
                 v_arr = np.where(np.abs(v_arr) < 10.0, v_arr, np.nan)
                 if int(np.sum(np.isfinite(u_arr[0]) & np.isfinite(v_arr[0]))) < 4:
                     return None
                 return DailyEddyCurrentPatch(
-                    source=f"noaa_godas_3d:{target_dt.strftime('%Y-%m')}",
+                    source=f"noaa_godas_3d:{snap_dts[ti].strftime('%Y-%m')}",
                     date_iso=date_iso,
                     depths_m=depths[z_idx],
                     lats=sub_lats,
@@ -310,12 +347,19 @@ class HistoricalEddyCurrentProvider:
         if target_dt is None or target_dt.year < 1993:
             return None
 
-        key = _eddy_cache_key(lat, lon, date_iso)
+        key = _eddy_cache_key(lat, lon, date_iso, half_span_deg=half_span_deg, stride=stride)
         if key in self._cache:
             try:
                 return DailyEddyCurrentPatch.from_dict(self._cache[key])
             except Exception:
                 pass
+        if abs(half_span_deg - 1.15) < 1e-6 and int(stride) == 2:
+            legacy_key = f"{round(float(lat), 1):.1f},{round(float(lon), 1):.1f},{date_iso.strip()[:13]}"
+            if legacy_key in self._cache:
+                try:
+                    return DailyEddyCurrentPatch.from_dict(self._cache[legacy_key])
+                except Exception:
+                    pass
 
         if not self.allow_network:
             return None

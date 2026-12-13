@@ -326,6 +326,18 @@ def apply_gazetteer_backfill(records: List[Dict[str, object]]) -> Dict[str, int]
     }
     for rec in records:
         if rec.get("wreck_lat") is not None and rec.get("wreck_lon") is not None:
+            if rec.get("coord_source") == "gazetteer" or rec.get("has_precise_wreck_coords") is False:
+                rec["has_precise_wreck_coords"] = False
+                counts["gazetteer_total"] += 1
+                if rec.get("gazetteer_matched_field") == "lkp_description":
+                    counts["gazetteer_lkp"] += 1
+                else:
+                    counts["gazetteer_evidence"] += 1
+                if rec.get("epistemic_tier") == 2:
+                    counts["tier2_local"] += 1
+                else:
+                    counts["tier3_regional"] += 1
+                continue
             rec["has_precise_wreck_coords"] = True
             rec["coord_precision_km"] = 1.0
             rec["epistemic_tier"] = 1

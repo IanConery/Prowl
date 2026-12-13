@@ -28,7 +28,7 @@ Quantifies localization accuracy against confirmed archaeological seafloor coord
 2. **Search Area Reduction (SAR) Ratio**:
    Measures reduction in 95% search polygon area relative to a circular dead-reckoning search zone around the Last Known Position:
    $$\text{SAR} = \left(1 - \frac{\text{Area}_{\text{model\_95\%}}}{\text{Area}_{\text{naive\_LKP}}}\right) \times 100\%$$
-   Across the 10-wreck withheld historical benchmark suite, mean joint SAR is 89.5% with 90.0% 95%-contour containment and 5.62 km mean centroid error (and 100.0% 95%-contour containment with 75.1% mean SAR and 2.99 km mean centroid error across the 10 strictly blind NOAA AWOIS holdout wrecks).
+   Across the 10-wreck withheld historical benchmark suite, mean leak-free SAR is 81.1% with 90.0% 95%-contour containment, 80.0% 80%-contour containment, and 9.45 km mean centroid error (alongside 1.84 km mean inverse backtrack error across the 13 strictly blind NOAA AWOIS holdout wrecks).
 3. **Centroid Localization Error**:
    Great-circle distance from the predicted Maximum A Posteriori (MAP) peak to the documented seafloor site.
 
@@ -36,7 +36,7 @@ Quantifies localization accuracy against confirmed archaeological seafloor coord
 
 ## 3. Standalone Map Viewer & Zero-Backend Interactive Web Explorer (`map_viewer.py`, `web_explorer.py`)
 
-Generates self-contained HTML search atlases (`render_search_map_html`) for single cases or batches (`scripts/run_search.py --html`) alongside a 16-case zero-backend GitHub Pages web explorer (`render_web_explorer_html` -> `docs/explorer/index.html` via `scripts/build_web_explorer.py`):
+Generates self-contained HTML search atlases (`render_search_map_html`) for single cases or batches (`scripts/run_search.py --html`) alongside a 22-case zero-backend GitHub Pages web explorer (`render_web_explorer_html` -> `docs/explorer/index.html` via `scripts/build_web_explorer.py`):
 * Basemap selector (ESRI Ocean Bathymetry, CartoDB Dark, OpenStreetMap) and Basin Overview / Unfound / Benchmark filters.
 * Scrubbable storm-track and bi-directional drift timeline replay slider animating moving IBTrACS hurricane eyes, wind-field rings, forward grounding/foundering paths, and reverse clue trajectories.
 * Client-side Bayesian negative-survey box simulator ($1 - P_{\text{detect}}$) with live MAP peak updating, custom GeoJSON drag-and-drop overlay, GeoJSON export, and forensic analysis tabs.

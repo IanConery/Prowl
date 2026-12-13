@@ -606,15 +606,18 @@ def generate_voyage_ensemble(
     )
     dr_rate_km_per_sqrt_day = 18.0 if spec.year < 1836 else (10.0 if not spec.profile.is_modern else 5.0)
 
-    # Precompute cumulative km along primary centerline for optional scheduled intermediate port calls
-    dwell_distances_km: List[float] = []
-    if spec.intermediate_waypoints and spec.waypoint_dwell_hours > 0.0:
-        for wp_la, wp_lo in spec.intermediate_waypoints:
-            d_wp = [haversine_distance_m(la, lo, wp_la, wp_lo) for la, lo in primary_line]
-            dwell_distances_km.append(float(primary_cum[int(np.argmin(d_wp))]))
-
     tracks: List[VoyageTrack] = []
     cum_list = [_polyline_cumulative_km(cl) for cl in centerlines]
+
+    # Precompute cumulative km along each centerline for optional scheduled intermediate port calls
+    dwell_distances_per_cl: List[List[float]] = []
+    for cl, cl_c in zip(centerlines, cum_list, strict=True):
+        cl_dwell: List[float] = []
+        if spec.intermediate_waypoints and spec.waypoint_dwell_hours > 0.0:
+            for wp_la, wp_lo in spec.intermediate_waypoints:
+                d_wp = [haversine_distance_m(la, lo, wp_la, wp_lo) for la, lo in cl]
+                cl_dwell.append(float(cl_c[int(np.argmin(d_wp))]))
+        dwell_distances_per_cl.append(cl_dwell)
 
     # Also store all route variant centerlines for visualization
     route_variants: List[List[Tuple[float, float]]] = centerlines
@@ -625,6 +628,7 @@ def generate_voyage_ensemble(
         cl = centerlines[cl_idx]
         cl_cum = cum_list[cl_idx]
         cl_total_km = float(cl_cum[-1])
+        dwell_distances_km = dwell_distances_per_cl[cl_idx]
 
         speed_scale = float(np.clip(rng.lognormal(mean=0.0, sigma=0.14 if not spec.profile.is_modern else 0.10), 0.65, 1.38))
         dep_offset_h = float(np.clip(rng.normal(0.0, spec.departure_time_uncertainty_hours), -24.0, 24.0))

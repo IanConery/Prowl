@@ -1167,7 +1167,7 @@ def _load_completed_ids(checkpoint_path: Path) -> Dict[str, Dict[str, Any]]:
             try:
                 obj = json.loads(s)
                 cid = obj.get("candidate_id")
-                if cid:
+                if cid and obj.get("status") == "ok":
                     done[str(cid)] = obj
             except json.JSONDecodeError:
                 continue
@@ -1575,9 +1575,12 @@ def export_mined_outputs(
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    from src.config import settings
+
     p = argparse.ArgumentParser(description="Checkpointed two-track local LLM shipwreck miner.")
-    p.add_argument("--base-url", default="http://localhost:8080/v1", help="OpenAI-compatible llama-server URL.")
+    p.add_argument("--base-url", default=settings.llm_host_url, help="OpenAI-compatible llama-server URL.")
     p.add_argument("--model", default=None, help="Optional model alias override (auto-detected from /v1/models).")
+    p.add_argument("--api-key", default=settings.llm_api_key, help="Optional API key for authenticated LLM hosts.")
     p.add_argument("--track", choices=("all", "paired", "missing"), default="all", help="Mining track(s) to execute.")
     p.add_argument("--workers", type=int, default=2, help="Concurrent HTTP requests (match llama-server -np slots).")
     p.add_argument("--timeout", type=float, default=120.0, help="Per-request HTTP timeout in seconds.")
@@ -1642,6 +1645,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     client = LlamaServerClient(
         base_url=args.base_url,
         model=args.model,
+        api_key=args.api_key,
         timeout_s=args.timeout,
         disable_thinking=True,
         use_json_schema=True,

@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`32.0911°N, 67.4350°W`** |
-| **Mean Predicted Water Depth** | **`5,035 m`** |
-| **50% Core Search Zone** | **`644.2 km²`** |
-| **80% Search Zone** | **`1,496.6 km²`** |
-| **95% Search Zone** | **`2,739.4 km²`** *(down from `21,820.1 km²` naive radius — **`87.4%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`32.1123°N, 67.5064°W`** |
+| **Mean Predicted Water Depth** | **`5,044 m`** |
+| **50% Core Search Zone** | **`861.2 km²`** |
+| **80% Search Zone** | **`1,877.0 km²`** |
+| **95% Search Zone** | **`3,296.4 km²`** *(down from `21,820.1 km²` naive radius — **`84.9%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `32.2000°N, 67.5000°W` (Tier 2, `~140 nmi west of Bermuda (last radio position report Oct 14-15, 1976)`) |
 | **Downstream Surface Clue** | `32.3500°N, 67.1000°W` (+20 h — USCG aerial sighting and recovery of empty lifeboat, lifejackets, and surface oil slick ~120 nmi west of Bermuda (Oct 17, 1976)) |
 
@@ -58,7 +58,7 @@ Sargasso Sea abyssal plain (`~5,000 m`). Flat pelagic sediment offers high acous
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

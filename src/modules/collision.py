@@ -1,6 +1,7 @@
 """Bathymetric collision and reef grounding filter for maritime drift particles."""
 
 from dataclasses import dataclass
+import math
 from typing import Any, Callable, Dict, Optional, Tuple, Union
 import numpy as np
 
@@ -103,19 +104,45 @@ class BathymetricGrid:
         t = (lat_clamped - lat0) / (lat1 - lat0) if (lat1 > lat0) else 0.0
         u = (lon_clamped - lon0) / (lon1 - lon0) if (lon1 > lon0) else 0.0
 
-        # Bilinear interpolation
-        q00 = self.depth_matrix_m[i, j]
-        q01 = self.depth_matrix_m[i, j + 1]
-        q10 = self.depth_matrix_m[i + 1, j]
-        q11 = self.depth_matrix_m[i + 1, j + 1]
+        # NaN/Inf-safe bilinear interpolation
+        q00 = float(self.depth_matrix_m[i, j])
+        q01 = float(self.depth_matrix_m[i, j + 1])
+        q10 = float(self.depth_matrix_m[i + 1, j])
+        q11 = float(self.depth_matrix_m[i + 1, j + 1])
 
-        depth = (
-            (1.0 - t) * (1.0 - u) * q00
-            + (1.0 - t) * u * q01
-            + t * (1.0 - u) * q10
-            + t * u * q11
+        if math.isfinite(q00) and math.isfinite(q01) and math.isfinite(q10) and math.isfinite(q11):
+            depth = (
+                (1.0 - t) * (1.0 - u) * q00
+                + (1.0 - t) * u * q01
+                + t * (1.0 - u) * q10
+                + t * u * q11
+            )
+            return float(depth)
+
+        weights_and_vals = (
+            ((1.0 - t) * (1.0 - u), q00),
+            ((1.0 - t) * u, q01),
+            (t * (1.0 - u), q10),
+            (t * u, q11),
         )
-        return float(depth)
+        finite_pairs = [(w, q) for w, q in weights_and_vals if math.isfinite(q)]
+        if finite_pairs:
+            w_sum = sum(w for w, _ in finite_pairs)
+            if w_sum > 1e-12:
+                return float(sum(w * q for w, q in finite_pairs) / w_sum)
+            return float(sum(q for _, q in finite_pairs) / len(finite_pairs))
+
+        # Expanding window fallback if an entire 2x2 cell is NaN/NoData
+        for rad in (2, 5, 12):
+            r0 = max(0, i - rad)
+            r1 = min(self.depth_matrix_m.shape[0], i + rad + 2)
+            c0 = max(0, j - rad)
+            c1 = min(self.depth_matrix_m.shape[1], j + rad + 2)
+            sub = self.depth_matrix_m[r0:r1, c0:c1]
+            fin = sub[np.isfinite(sub)]
+            if fin.size > 0:
+                return float(np.median(fin))
+        return 100.0
 
 
 def evaluate_grounding_condition(
@@ -144,6 +171,8 @@ def evaluate_grounding_condition(
     """
     if vessel_draft_m <= 0:
         raise ValueError(f"vessel_draft_m must be strictly positive, got {vessel_draft_m}")
+    if not math.isfinite(water_depth_m):
+        return False, float("inf"), "none"
 
     # Effective depth under depth-limited wave trough plunge (Miche / McCowan breaking cap Hs <= 0.78 * d)
     still_water_depth = water_depth_m + tide_height_m

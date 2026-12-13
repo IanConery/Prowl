@@ -21,7 +21,8 @@ def compute_terminal_descent_velocity(
         F_drag = 0.5 * seawater_density * drag_coefficient * projected_area * w_term^2
 
     Args:
-        displacement_volume_m3: Volume of displaced water in m^3 (accounting for flooded holds).
+        displacement_volume_m3: Submerged solid hull, ballast, and cargo displaced water volume
+            in m^3 after free-flooding of open compartments (not intact external hull displacement).
         vessel_mass_kg: Total vessel mass including ballast and cargo in kg.
         projected_area_m2: Cross-sectional projected drag area in m^2.
         drag_coefficient: Dimensionless drag coefficient C_d (~1.0 - 1.4 for tumbling wreckage).
@@ -131,6 +132,7 @@ def simulate_3d_ascent_backtrack(
     current_field_fn: Optional[Callable[[float, float, float], Tuple[float, float]]] = None,
     glide_heading_deg: Optional[float] = None,
     num_depth_steps: int = 50,
+    hull_section: Literal["intact", "heavy_stern", "bow_section"] = "intact",
 ) -> Tuple[float, float, float]:
     """Reverse 3D descent from seafloor wreck to calculate Surface Point of Sink (SPS).
 
@@ -145,6 +147,7 @@ def simulate_3d_ascent_backtrack(
         current_field_fn: Optional function (x_m, y_m, depth_m) -> (u_current, v_current).
         glide_heading_deg: Heading angle of original forward glide.
         num_depth_steps: Number of integration steps.
+        hull_section: Intact hull or mid-water breakup section ('intact', 'heavy_stern', 'bow_section').
 
     Returns:
         Tuple of (sps_x_m, sps_y_m, ascent_duration_s).
@@ -152,7 +155,7 @@ def simulate_3d_ascent_backtrack(
     if seafloor_depth_m <= 0:
         raise ValueError(f"seafloor_depth_m must be positive, got {seafloor_depth_m}")
 
-    w_term = profile.effective_terminal_descent_rate(hull_section="intact")
+    w_term = profile.effective_terminal_descent_rate(hull_section=hull_section)
     ascent_time_s = seafloor_depth_m / w_term
 
     dz = seafloor_depth_m / float(num_depth_steps)
@@ -162,7 +165,8 @@ def simulate_3d_ascent_backtrack(
     cur_y = seafloor_y_m
     cur_z = seafloor_depth_m
 
-    glide_ratio = profile.glide_ratio
+    sec_glide_mult = 0.72 if hull_section == "heavy_stern" else (1.18 if hull_section == "bow_section" else 1.0)
+    glide_ratio = profile.glide_ratio * sec_glide_mult
     heading_rad = (
         math.radians(glide_heading_deg % 360.0)
         if glide_heading_deg is not None

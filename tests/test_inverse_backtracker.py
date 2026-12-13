@@ -91,10 +91,10 @@ def test_inverse_backtracker_fit_loocv_and_modern_to_historical_transfer(tmp_pat
     assert model.metrics["lkp_loocv_mean_err_km"] < model.metrics["lkp_naive_zero_mean_err_km"] * 0.75
     assert model.metrics["modern_to_historical_err_km"] < model.metrics["modern_to_historical_naive_km"] * 0.95
 
-    # Save / load roundtrip
-    pkl_path = tmp_path / "inverse_backtracker.pkl"
-    model.save(pkl_path)
-    loaded = InverseBacktrackModel.load(pkl_path)
+    # Save / load roundtrip (pure UTF-8 JSON)
+    json_path = tmp_path / "inverse_backtracker.json"
+    model.save(json_path)
+    loaded = InverseBacktrackModel.load(json_path)
     assert math.isclose(loaded.k_windage, model.k_windage)
     assert math.isclose(loaded.c_curr, model.c_curr)
 

@@ -51,14 +51,7 @@ environment:
     v_max_m_s: 30.0
     p_central_hpa: 976.0
     r_max_km: 48.0
-downstream_evidence:
-  description: >-
-    Captain Ashby Utting's crew escaped by boat & prize snow WNW across Hawk
-    Channel behind Looe Key
-  lat: 24.58
-  lon: -81.45
-  hours_after_sink: 2.0
-  uncertainty_m: 3000.0
 ground_truth:
   lat: 24.5467
   lon: -81.4050
+  discovery_notes: Florida Keys National Marine Sanctuary (Looe Key) archaeological survey

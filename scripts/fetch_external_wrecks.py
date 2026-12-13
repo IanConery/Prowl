@@ -107,8 +107,12 @@ def _http_json(
     for attempt in range(retries):
         req = urllib.request.Request(url, data=data, headers=req_headers)
         try:
+            max_bytes = 64 * 1024 * 1024
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+                raw = resp.read(max_bytes + 1)
+            if len(raw) > max_bytes:
+                raise ValueError(f"Response exceeded {max_bytes} bytes")
+            return json.loads(raw.decode("utf-8"))
         except Exception as exc:
             if attempt == retries - 1:
                 raise RuntimeError(f"HTTP JSON request failed for {url[:120]}: {exc}") from exc

@@ -1,17 +1,26 @@
 """Tests for ~10m NOAA CUDEM tiles, coral reef crests, AGI colonial intake, per-case folders, and the web explorer."""
 
 from pathlib import Path
+import pytest
 
 from src.ingest.archival_intake import draft_dossier_from_name
 from src.ingest.dossier import discover_dossiers, load_dossier
 from src.models.bidirectional_search import get_cached_etopo_grid
 from src.models.validation import ATOCHA_1622, HistoricalBenchmarkRunner
-from src.modules.coastal_bathymetry import CompositeBathymetricGrid
-from src.modules.data_loaders import REPO_ROOT
-from src.modules.reef_crests import load_reef_crest_mask
+from src.modules.coastal_bathymetry import DEFAULT_CRM_TILES_PATH, CompositeBathymetricGrid
+from src.modules.data_loaders import DEFAULT_ETOPO_PATH, REPO_ROOT, resolve_data_path
+from src.modules.reef_crests import DEFAULT_REEF_CRESTS_PATH, load_reef_crest_mask
 from src.utils.web_explorer import render_web_explorer_html
 
 
+@pytest.mark.skipif(
+    not (
+        resolve_data_path(DEFAULT_ETOPO_PATH).exists()
+        and resolve_data_path(DEFAULT_CRM_TILES_PATH).exists()
+        and resolve_data_path(DEFAULT_REEF_CRESTS_PATH).exists()
+    ),
+    reason="Local ETOPO, CUDEM/CRM tiles, or S-57 coral reef crests not cached",
+)
 def test_cudem_10m_priority_and_coral_reef_crest_mask() -> None:
     """1/3-arc-second (~10 m) CUDEM tiles must take priority over 3s (~90 m) CRM tiles, alongside S-57 reef crests."""
     grid = get_cached_etopo_grid()
@@ -76,8 +85,13 @@ def test_web_explorer_generation_and_storm_timeline(tmp_path: Path) -> None:
     assert "Interactive Negative-Survey Simulator" in txt
     assert "Marquesas test narrative." in txt
     assert "storm_frames" in txt
+    assert 'rel="icon" type="image/svg+xml" href="fishbone-red.svg"' in txt
 
-    # Also verify canonical docs/explorer/index.html bundle exists
+    # Also verify canonical docs/explorer/index.html bundle and SVG favicon exist
     prod_explorer = REPO_ROOT / "docs" / "explorer" / "index.html"
     assert prod_explorer.exists()
     assert prod_explorer.stat().st_size > 50_000
+    assert 'href="fishbone-red.svg"' in prod_explorer.read_text(encoding="utf-8")
+    favicon_svg = REPO_ROOT / "docs" / "explorer" / "fishbone-red.svg"
+    assert favicon_svg.exists()
+    assert 'xmlns="http://www.w3.org/2000/svg"' in favicon_svg.read_text(encoding="utf-8")

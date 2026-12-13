@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from src.models.convoy_gnn import load_convoy_network
+from src.modules.data_loaders import REPO_ROOT
 from src.modules.roadstead_network import (
     CorridorEdge,
     RoadsteadNetworkBuilder,
@@ -13,7 +14,7 @@ from src.modules.roadstead_network import (
 
 @pytest.fixture
 def base_network_path() -> Path:
-    return Path("data/networks/caribbean_convoy_routes.geojson")
+    return REPO_ROOT / "data/networks/caribbean_convoy_routes.geojson"
 
 
 def test_roadstead_node_serialization():

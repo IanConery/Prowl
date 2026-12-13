@@ -171,6 +171,7 @@ class BacktrackSimulationResult:
         self,
         forward_result: ForwardSimulationResult,
         target_stage: str = "auto",
+        bwd_coords_override: Optional[Tuple[List[float], List[float]]] = None,
     ) -> IntersectionResult:
         """Compute bi-directional Bayesian closure intersection with a forward drift simulation.
 
@@ -195,8 +196,12 @@ class BacktrackSimulationResult:
             )
             fwd_lats = [p.seafloor_lat if p.seafloor_lat is not None else p.lat for p in src_particles]
             fwd_lons = [p.seafloor_lon if p.seafloor_lon is not None else p.lon for p in src_particles]
-            bwd_lats = [p.current_lat for p in valid_bwd]
-            bwd_lons = [p.current_lon for p in valid_bwd]
+            if bwd_coords_override is not None and len(bwd_coords_override[0]) > 0:
+                bwd_lats = list(bwd_coords_override[0])
+                bwd_lons = list(bwd_coords_override[1])
+            else:
+                bwd_lats = [p.current_lat for p in valid_bwd]
+                bwd_lons = [p.current_lon for p in valid_bwd]
         elif target_stage == "sps" or (target_stage == "auto" and has_terminal):
             fwd_lats = [p.seafloor_lat if p.seafloor_lat is not None else p.lat for p in forward_result.particles if p.is_terminal]
             fwd_lons = [p.seafloor_lon if p.seafloor_lon is not None else p.lon for p in forward_result.particles if p.is_terminal]
@@ -448,11 +453,20 @@ class ReverseLagrangianBacktracker:
                 lo0: float = p_seafloor_lon,
                 us: float = u_surf_p,
                 vs: float = v_surf_p,
+                ua: float = u_anom,
+                va: float = v_anom,
+                m_km: float = meander_km,
             ) -> Tuple[float, float]:
                 dla, dlo = meters_to_lat_lon_offsets(x_m, y_m, la0)
+                q_la, q_lo = la0 + dla, lo0 + dlo
                 if env.current_3d_grid is not None or env.current_source is not None:
+                    if z < 30.0 and env.current_source is not None:
+                        us_loc, vs_loc = env.sample_ocean_current(q_la, q_lo, meander_shift_km=m_km)
+                        us_eff, vs_eff = us_loc + ua, vs_loc + va
+                    else:
+                        us_eff, vs_eff = us, vs
                     return env.sample_deep_current_at_depth(
-                        la0 + dla, lo0 + dlo, z, u_surface_override=us, v_surface_override=vs
+                        q_la, q_lo, z, u_surface_override=us_eff, v_surface_override=vs_eff
                     )
                 return env.deep_current_u_m_s, env.deep_current_v_m_s
 
@@ -526,7 +540,7 @@ class ReverseLagrangianBacktracker:
                 lon=lon_q,
                 u_clim=u_geo,
                 v_clim=v_geo,
-                is_surface_exposed=1,
+                is_surface_exposed=0,
                 active_cyclone_wind_ms=cyc_ws,
             )
             _, u_tide, v_tide = env.sample_tides(lat_q, lon_q, elapsed_hours=t_query_h)
@@ -538,6 +552,7 @@ class ReverseLagrangianBacktracker:
                 latitude_deg=lat_q,
                 include_ekman=True,
                 current_includes_clim_ekman=env.current_includes_clim_ekman,
+                current_includes_synoptic_ekman=getattr(env, "current_includes_synoptic_ekman", False),
             )
             hs_b = syn_hs if syn_hs is not None else env.wave_height_hs_m
             tp_b = syn_tp if syn_tp is not None else env.wave_period_tp_s
@@ -567,9 +582,9 @@ class ReverseLagrangianBacktracker:
             if dt_step <= 1e-6:
                 break
             t_elapsed_s = prev_elapsed_s + dt_step
-            # Moving backward from t_start_h toward t_start_h - remaining_surface_time_h
-            t_curr_h = t_start_h - (prev_elapsed_s / 3600.0)
-            t_mid_h = t_curr_h - 0.5 * (dt_step / 3600.0)
+            # Moving backward from t_start_h toward 0.0 (clamp >= 0.0 so forcing never steps before LKP)
+            t_curr_h = max(0.0, t_start_h - (prev_elapsed_s / 3600.0))
+            t_mid_h = max(0.0, t_curr_h - 0.5 * (dt_step / 3600.0))
 
             for p in particles:
                 if isinstance(env.current_source, OceanCurrentGrid):
@@ -675,49 +690,64 @@ class ReverseLagrangianBacktracker:
                     v_fwd *= scale
                     p.speed_clipped_steps += 1
 
-                # 4. Negative time step with full vector coastline land-blocking (C8: no <80 m depth skip)
+                # 4. Negative time step with isotropic vector coastline & bathymetry land-blocking
                 dx_step_m = -u_fwd * dt_step
                 dy_step_m = -v_fwd * dt_step
-                dlat_deg, dlon_deg = meters_to_lat_lon_offsets(dx_step_m, dy_step_m, p.current_lat)
+                dlat_deg, dlon_deg = meters_to_lat_lon_offsets(dx_step_m, dy_step_m, mid_lat)
                 cand_lat = p.current_lat + dlat_deg
                 cand_lon = p.current_lon + dlon_deg
 
-                cur_depth = env.sample_water_depth(p.current_lat, p.current_lon) if has_bathy_blocking else 0.0
-                if env.coastline_mask is not None:
-                    cur_on_land = env.coastline_mask.is_land(p.current_lat, p.current_lon)
-                    if not cur_on_land:
-                        if env.coastline_mask.segment_crosses_land(p.current_lat, p.current_lon, cand_lat, cand_lon):
-                            if not env.coastline_mask.segment_crosses_land(
-                                p.current_lat, p.current_lon, cand_lat, p.current_lon
-                            ):
-                                cand_lon = p.current_lon
-                            elif not env.coastline_mask.segment_crosses_land(
-                                p.current_lat, p.current_lon, p.current_lat, cand_lon
-                            ):
-                                cand_lat = p.current_lat
-                            else:
-                                cand_lat, cand_lon = p.current_lat, p.current_lon
-                    else:
-                        # Beach-seeded survivor clue: allow stepping seaward off land, block stepping deeper inland
-                        if env.coastline_mask.is_land(cand_lat, cand_lon):
-                            if not env.coastline_mask.is_land(cand_lat, p.current_lon):
-                                cand_lon = p.current_lon
-                            elif not env.coastline_mask.is_land(p.current_lat, cand_lon):
-                                cand_lat = p.current_lat
-                            elif has_bathy_blocking and env.sample_water_depth(cand_lat, cand_lon) <= cur_depth:
-                                cand_lat, cand_lon = p.current_lat, p.current_lon
+                cur_depth = env.sample_water_depth(p.current_lat, p.current_lon) if has_bathy_blocking else 10.0
+                cur_on_land = (
+                    env.coastline_mask.is_land(p.current_lat, p.current_lon)
+                    if env.coastline_mask is not None
+                    else (has_bathy_blocking and cur_depth <= 0.0)
+                )
 
-                if has_bathy_blocking:
-                    cand_depth = env.sample_water_depth(cand_lat, cand_lon)
-                    if cand_depth <= 0.0 and (cur_depth > 0.0 or cand_depth <= cur_depth):
-                        lat_only_d = env.sample_water_depth(cand_lat, p.current_lon)
-                        lon_only_d = env.sample_water_depth(p.current_lat, cand_lon)
-                        if lat_only_d > max(0.0, cur_depth if cur_depth <= 0.0 else 0.0):
-                            cand_lon = p.current_lon
-                        elif lon_only_d > max(0.0, cur_depth if cur_depth <= 0.0 else 0.0):
-                            cand_lat = p.current_lat
-                        else:
-                            cand_lat, cand_lon = p.current_lat, p.current_lon
+                def _step_valid(
+                    la_c: float,
+                    lo_c: float,
+                    _cur_lat: float = p.current_lat,
+                    _cur_lon: float = p.current_lon,
+                    _cur_on_land: bool = cur_on_land,
+                    _cur_depth: float = cur_depth,
+                ) -> bool:
+                    if env.coastline_mask is not None:
+                        if not _cur_on_land:
+                            if env.coastline_mask.segment_crosses_land(_cur_lat, _cur_lon, la_c, lo_c):
+                                return False
+                        elif env.coastline_mask.is_land(la_c, lo_c):
+                            return False
+                    if has_bathy_blocking:
+                        d_c = env.sample_water_depth(la_c, lo_c)
+                        if d_c <= 0.0 and (_cur_depth > 0.0 or d_c <= _cur_depth):
+                            return False
+                    return True
+
+                if not _step_valid(cand_lat, cand_lon):
+                    resolved = False
+                    # First try fractional shortening to stop right offshore, then isotropic tangent deflections
+                    for frac_s in (0.5, 0.25):
+                        la_s = p.current_lat + frac_s * dlat_deg
+                        lo_s = p.current_lon + frac_s * dlon_deg
+                        if _step_valid(la_s, lo_s):
+                            cand_lat, cand_lon = la_s, lo_s
+                            resolved = True
+                            break
+                    if not resolved:
+                        for ang_deg in (45.0, -45.0, 75.0, -75.0):
+                            ar = math.radians(ang_deg)
+                            ca, sa = math.cos(ar), math.sin(ar)
+                            rx = 0.65 * (dx_step_m * ca - dy_step_m * sa)
+                            ry = 0.65 * (dx_step_m * sa + dy_step_m * ca)
+                            dla_r, dlo_r = meters_to_lat_lon_offsets(rx, ry, p.current_lat)
+                            if _step_valid(p.current_lat + dla_r, p.current_lon + dlo_r):
+                                cand_lat = p.current_lat + dla_r
+                                cand_lon = p.current_lon + dlo_r
+                                resolved = True
+                                break
+                    if not resolved:
+                        cand_lat, cand_lon = p.current_lat, p.current_lon
 
                 p.current_lat = cand_lat
                 p.current_lon = cand_lon

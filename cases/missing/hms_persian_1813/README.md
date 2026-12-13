@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`20.5731°N, 69.8694°W`** |
-| **Mean Predicted Water Depth** | **`212 m`** |
-| **50% Core Search Zone** | **`643.6 km²`** |
-| **80% Search Zone** | **`1,627.2 km²`** |
-| **95% Search Zone** | **`3,161.5 km²`** *(down from `6,734.6 km²` naive radius — **`53.1%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`20.5779°N, 69.8686°W`** |
+| **Mean Predicted Water Depth** | **`103 m`** |
+| **50% Core Search Zone** | **`959.0 km²`** |
+| **80% Search Zone** | **`2,214.7 km²`** |
+| **95% Search Zone** | **`3,908.8 km²`** *(down from `6,734.6 km²` naive radius — **`42.0%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `20.5800°N, 69.7200°W` (Tier 2, `Silver Bank (Silver Cays) margin north of Hispaniola`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -58,7 +58,7 @@ Coral bank margin transitioning into deeper carbonate talus (`45–260 m`). Spli
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 06:25 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@76004f6` |
+| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

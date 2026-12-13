@@ -128,25 +128,43 @@ class VoyageSearchResult:
         }
 
 
-def _load_wreck_catalog_coords() -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Load cached (lats, lons, unit_ecef) from multi_source_shipwrecks.csv."""
-    if "coords" in _WRECK_COORD_CACHE:
-        return _WRECK_COORD_CACHE["coords"]
+def _load_wreck_catalog_coords() -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Load cached (lats, lons, unit_ecef, loss_years, vessel_names) from multi_source_shipwrecks.csv."""
+    if "coords_v2" in _WRECK_COORD_CACHE:
+        return _WRECK_COORD_CACHE["coords_v2"]
     p = resolve_data_path(DEFAULT_MULTI_SOURCE_CSV)
     if not p.exists():
         empty = np.zeros(0, dtype=np.float64)
-        res = (empty, empty, np.zeros((0, 3), dtype=np.float64))
-        _WRECK_COORD_CACHE["coords"] = res
+        res = (
+            empty,
+            empty,
+            np.zeros((0, 3), dtype=np.float64),
+            np.zeros(0, dtype=np.float64),
+            np.empty(0, dtype=object),
+        )
+        _WRECK_COORD_CACHE["coords_v2"] = res
         return res
-    df = pd.read_csv(p, usecols=["wreck_lat", "wreck_lon"])
+    header_cols = set(pd.read_csv(p, nrows=0).columns)
+    use_cols = [c for c in ("wreck_lat", "wreck_lon", "loss_year", "vessel_name") if c in header_cols]
+    df = pd.read_csv(p, usecols=use_cols)
     la = df["wreck_lat"].to_numpy(dtype=np.float64)
     lo = df["wreck_lon"].to_numpy(dtype=np.float64)
+    yrs = (
+        pd.to_numeric(df["loss_year"], errors="coerce").to_numpy(dtype=np.float64)
+        if "loss_year" in df.columns
+        else np.full(len(df), np.nan, dtype=np.float64)
+    )
+    names = (
+        df["vessel_name"].fillna("").astype(str).str.lower().to_numpy()
+        if "vessel_name" in df.columns
+        else np.full(len(df), "", dtype=object)
+    )
     ok = np.isfinite(la) & np.isfinite(lo)
-    la, lo = la[ok], lo[ok]
+    la, lo, yrs, names = la[ok], lo[ok], yrs[ok], names[ok]
     la_r, lo_r = np.radians(la), np.radians(lo)
     ecef = np.column_stack([np.cos(la_r) * np.cos(lo_r), np.cos(la_r) * np.sin(lo_r), np.sin(la_r)])
-    res = (la, lo, ecef)
-    _WRECK_COORD_CACHE["coords"] = res
+    res = (la, lo, ecef, yrs, names)
+    _WRECK_COORD_CACHE["coords_v2"] = res
     return res
 
 
@@ -154,21 +172,35 @@ def _build_filtered_wreck_tree(
     exclude_lat: Optional[float] = None,
     exclude_lon: Optional[float] = None,
     exclude_radius_km: float = 18.0,
+    max_year: Optional[int] = None,
+    exclude_vessel_name: Optional[str] = None,
 ) -> Optional[cKDTree]:
-    """Build unit-sphere KDTree of historical wrecks, strictly excluding the blinded target site."""
-    la, lo, ecef = _load_wreck_catalog_coords()
+    """Build unit-sphere KDTree of historical wrecks, filtering post-loss future wrecks and target identity."""
+    la, lo, ecef, yrs, names = _load_wreck_catalog_coords()
     if len(la) == 0:
         return None
+    keep = np.ones(len(la), dtype=bool)
+    if max_year is not None:
+        # Exclude any dated wreck lost in or after the target voyage year (undated chart hazards remain)
+        keep &= np.isnan(yrs) | (yrs < float(max_year))
+    if exclude_vessel_name:
+        q_tokens = [
+            tok
+            for tok in exclude_vessel_name.lower().replace("(", " ").replace(")", " ").split()
+            if len(tok) >= 4 and tok not in {"nuestra", "senora", "ship", "steamer", "hms", "uss", "rms"}
+        ]
+        if q_tokens:
+            for idx_n, nm in enumerate(names):
+                if keep[idx_n] and nm and all(tok in nm for tok in q_tokens):
+                    keep[idx_n] = False
     if exclude_lat is not None and exclude_lon is not None:
-        # Exclude any catalog entry within exclude_radius_km of ground truth to guarantee zero leakage
         dlat = np.abs(la - exclude_lat)
         dlon = np.abs(lo - exclude_lon)
-        cand = (dlat < 0.35) & (dlon < 0.35)
-        keep = np.ones(len(la), dtype=bool)
+        cand = (dlat < 0.35) & (dlon < 0.35) & keep
         for idx in np.where(cand)[0]:
             if haversine_distance_m(float(la[idx]), float(lo[idx]), exclude_lat, exclude_lon) <= exclude_radius_km * 1000.0:
                 keep[idx] = False
-        ecef = ecef[keep]
+    ecef = ecef[keep]
     if len(ecef) == 0:
         return None
     return cKDTree(ecef)
@@ -413,7 +445,8 @@ def _weighted_kde_surface(
     LON, LAT = np.meshgrid(grid_lons, grid_lats)
     eval_pts = np.vstack([LON.ravel(), LAT.ravel()])
     kde = _safe_gaussian_kde(draw_lons, draw_lats, bw_scale=0.95, floor_std_deg=0.14)
-    dens = kde(eval_pts).reshape(LAT.shape)
+    cos_rows = np.maximum(0.05, np.cos(np.radians(grid_lats)))[:, None]
+    dens = kde(eval_pts).reshape(LAT.shape) * cos_rows
     dens = dens / max(1e-30, float(dens.sum()))
 
     return _surface_from_density(
@@ -435,7 +468,7 @@ def _surface_from_density(
     dens: np.ndarray,
     grid_lats: np.ndarray,
     grid_lons: np.ndarray,
-    cell_area_km2: float,
+    cell_area_km2: Any,
     naive_area_km2: float,
     name: str,
     label: str,
@@ -444,7 +477,9 @@ def _surface_from_density(
     true_lon: Optional[float] = None,
     peak_diagnostic: str = "",
 ) -> HypothesisSurface:
-    """Convert normalized 2D density grid into HPD contours, SAR, and optional blinded containment."""
+    """Convert normalized 2D probability-mass grid into HPD contours, SAR, and optional blinded containment."""
+    from src.models.bidirectional_search import point_in_hpd_polygons
+
     d_norm = np.maximum(dens, 0.0)
     d_norm = d_norm / max(1e-30, float(d_norm.sum()))
 
@@ -456,35 +491,42 @@ def _surface_from_density(
     polys_80 = extract_hpd_contour_polygons(grid_lons, grid_lats, d_norm, thr_80)
     polys_95 = extract_hpd_contour_polygons(grid_lons, grid_lats, d_norm, thr_95)
 
-    peak_idx = int(np.argmax(d_norm))
+    areal_score = d_norm / np.maximum(1e-9, cell_area_km2)
+    peak_idx = int(np.argmax(areal_score))
     pr, pc = np.unravel_index(peak_idx, d_norm.shape)
     map_lat = float(grid_lats[pr])
     map_lon = float(grid_lons[pc])
 
-    sar_pct = max(0.0, (1.0 - (area_95 / max(1.0, naive_area_km2))) * 100.0)
+    sar_pct = (1.0 - (area_95 / max(1.0, naive_area_km2))) * 100.0
 
     in_50 = in_80 = in_95 = None
     err_km = None
     if true_lat is not None and true_lon is not None:
         err_km = haversine_distance_m(map_lat, map_lon, true_lat, true_lon) / 1000.0
-        if (
-            grid_lats[0] <= true_lat <= grid_lats[-1]
-            and grid_lons[0] <= true_lon <= grid_lons[-1]
-        ):
-            ri = int(np.argmin(np.abs(grid_lats - true_lat)))
-            ci = int(np.argmin(np.abs(grid_lons - true_lon)))
-            val = float(d_norm[ri, ci])
-            # For shallow coastal wrecks where the coarse ~20 km grid cell center lands slightly inland,
-            # evaluate the adjacent ocean cell so offshore shoal wrecks are not scored against masked land.
-            if val <= 0.0:
-                r0, r1 = max(0, ri - 1), min(d_norm.shape[0], ri + 2)
-                c0, c1 = max(0, ci - 1), min(d_norm.shape[1], ci + 2)
-                val = float(np.max(d_norm[r0:r1, c0:c1]))
-            in_50 = val >= thr_50
-            in_80 = val >= thr_80
-            in_95 = val >= thr_95
-        else:
-            in_50 = in_80 = in_95 = False
+        in_50 = point_in_hpd_polygons(true_lat, true_lon, polys_50)
+        in_80 = point_in_hpd_polygons(true_lat, true_lon, polys_80)
+        in_95 = point_in_hpd_polygons(true_lat, true_lon, polys_95)
+        if not in_95 and (grid_lats[0] <= true_lat <= grid_lats[-1] and grid_lons[0] <= true_lon <= grid_lons[-1]):
+            # Bilinear ocean-cell interpolation within the enclosing 2x2 cell (no 3x3 ~90 km max-pool)
+            i1 = min(max(int(np.searchsorted(grid_lats, true_lat)), 1), len(grid_lats) - 1)
+            j1 = min(max(int(np.searchsorted(grid_lons, true_lon)), 1), len(grid_lons) - 1)
+            i0, j0 = i1 - 1, j1 - 1
+            ty = (true_lat - float(grid_lats[i0])) / max(1e-9, float(grid_lats[i1] - grid_lats[i0]))
+            tx = (true_lon - float(grid_lons[j0])) / max(1e-9, float(grid_lons[j1] - grid_lons[j0]))
+            corners = [
+                ((1.0 - ty) * (1.0 - tx), float(d_norm[i0, j0])),
+                ((1.0 - ty) * tx, float(d_norm[i0, j1])),
+                (ty * (1.0 - tx), float(d_norm[i1, j0])),
+                (ty * tx, float(d_norm[i1, j1])),
+            ]
+            wet_w = sum(w for w, v in corners if v > 0.0)
+            val = (sum(w * v for w, v in corners if v > 0.0) / wet_w) if wet_w > 0.0 else 0.0
+            if val >= thr_95:
+                in_95 = True
+            if val >= thr_80:
+                in_80 = True
+            if val >= thr_50:
+                in_50 = True
 
     return HypothesisSurface(
         name=name,
@@ -636,11 +678,10 @@ class VoyageInterceptEngine:
                             float(snap.wave_height_hs_m),
                         ))
 
-        # 4. Anti-leakage historical shipwreck density tree (excludes blinded ground truth!)
+        # 4. Anti-leakage historical shipwreck density tree (strictly pre-loss catalog, zero ground-truth peeking!)
         wreck_tree = _build_filtered_wreck_tree(
-            exclude_lat=spec.ground_truth_lat,
-            exclude_lon=spec.ground_truth_lon,
-            exclude_radius_km=18.0,
+            max_year=spec.year,
+            exclude_vessel_name=spec.vessel_name,
         )
 
         # 5. Negative-evidence floating-debris detectability along the passage
@@ -697,6 +738,7 @@ class VoyageInterceptEngine:
         # Evaluate H_storm (Weather / Cyclone Space-Time Intercept)
         wind_ms = np.zeros(n_pts, dtype=np.float64)
         hs_m = np.zeros(n_pts, dtype=np.float64)
+        striking_storm_objs: List[Any] = [None] * n_pts
         storm_source_hits = 0
         weather_label = "seasonal_climatology"
 
@@ -706,6 +748,7 @@ class VoyageInterceptEngine:
                 la, lo, th = float(arr_lats[i]), float(arr_lons[i]), float(arr_hours[i])
                 uw_a, vw_a = _seasonal_trade_wind_uv(la, month)
                 best_w = math.hypot(uw_a, vw_a)
+                best_st: Any = active_storm_tracks[0]
                 for st in active_storm_tracks:
                     # Only evaluate while storm is active within +/- 12h of its track lifespan
                     if not st.waypoints or th < st.waypoints[0][0] - 12.0 or th > st.waypoints[-1][0] + 12.0:
@@ -714,6 +757,8 @@ class VoyageInterceptEngine:
                     w_c = math.hypot(uc, vc)
                     if w_c > best_w:
                         best_w = w_c
+                        best_st = st
+                striking_storm_objs[i] = best_st
                 wind_ms[i] = best_w
                 hs_m[i] = min(14.5, 0.22 * best_w) if best_w > 15.0 else min(5.0, 0.025 * (best_w**2))
                 if best_w >= 24.0:
@@ -724,11 +769,14 @@ class VoyageInterceptEngine:
                 la, lo = float(arr_lats[i]), float(arr_lons[i])
                 uw_a, vw_a = _seasonal_trade_wind_uv(la, month)
                 best_w = math.hypot(uw_a, vw_a)
+                best_cyc: Any = archival_storms[0]
                 for cyc in archival_storms:
                     uc, vc, _ = cyc.evaluate_at_point(la, lo)
                     w_c = math.hypot(uc, vc)
                     if w_c > best_w:
                         best_w = w_c
+                        best_cyc = cyc
+                striking_storm_objs[i] = best_cyc
                 wind_ms[i] = best_w
                 hs_m[i] = min(14.0, 0.22 * best_w) if best_w > 15.0 else min(5.0, 0.025 * (best_w**2))
                 if best_w >= 24.0:
@@ -767,44 +815,83 @@ class VoyageInterceptEngine:
 
         max_wind = float(wind_ms.max()) if n_pts > 0 else 0.0
 
-        # Survival-attenuated storm catastrophe weights per track (ships sunk in eyewall stop sailing!)
+        # Survival-attenuated storm catastrophe weights per track (dt-invariant continuous hourly Poisson hazard)
+        from src.models.foundering import format_vessel_subtype
+
         w_storm = np.zeros(n_pts, dtype=np.float64)
         track_survival: Dict[int, float] = {}
-        dt_frac = self.step_hours / 3.0
+        macro_val_v = spec.profile.macro_archetype.value if spec.profile.macro_archetype is not None else "3_mast_square"
+        subtype_key_v = format_vessel_subtype(
+            macro_val_v, loss_year=spec.year, is_modern=bool(spec.profile.is_modern)
+        )
         for i in range(n_pts):
             tid = pt_track_ids[i]
             s_prev = track_survival.get(tid, 1.0)
             ws = float(wind_ms[i])
             hs = float(hs_m[i])
 
-            # Nonlinear storm severity hazard: flat & small in calm weather, sharp spike in gales/hurricanes
+            # Continuous hourly storm failure hazard rate (calibrated to 3h reference -> divide by 3.0 h)
             if ws >= 16.0:
-                lam_base = 0.002 + 0.08 * (((ws - 15.0) / 22.0) ** 3.2) + 0.04 * (max(0.0, hs - 3.5) ** 2.0) / 20.0
+                lam_base_hr = (
+                    0.002 + 0.08 * (((ws - 15.0) / 22.0) ** 3.2) + 0.04 * (max(0.0, hs - 3.5) ** 2.0) / 20.0
+                ) / 3.0
             else:
-                lam_base = 0.0015 * ((ws / 15.0) ** 2.0)
+                lam_base_hr = (0.0015 * ((ws / 15.0) ** 2.0)) / 3.0
 
             if self._survival is not None:
-                p_step = self._survival.predict_instantaneous_hazard(
-                    hs_m=hs,
-                    tp_s=max(4.0, 4.4 * (max(0.5, hs) ** 0.42)),
-                    wind_speed_ms=ws,
-                    freeboard_m=spec.profile.freeboard_meters,
-                    cumulative_stress=max(10.0, float(arr_hours[i]) * 0.4 * max(1.0, hs)),
-                    vessel_subtype=spec.profile.class_name,
-                    macro_archetype=spec.profile.macro_archetype.value,
-                    dt_seconds=self.step_hours * 3600.0,
-                )
-                lam = lam_base * (0.5 + 4.0 * p_step)
+                if hasattr(self._survival, "predict_hourly_hazard_rate"):
+                    rate_surv = float(
+                        self._survival.predict_hourly_hazard_rate(
+                            hs_m=hs,
+                            tp_s=max(4.0, 4.4 * (max(0.5, hs) ** 0.42)),
+                            wind_speed_ms=ws,
+                            freeboard_m=spec.profile.freeboard_meters,
+                            cumulative_stress=max(10.0, float(arr_hours[i]) * 0.4 * max(1.0, hs)),
+                            vessel_subtype=subtype_key_v,
+                            macro_archetype=macro_val_v,
+                        )
+                    )
+                else:
+                    p_1h = float(
+                        self._survival.predict_instantaneous_hazard(
+                            hs_m=hs,
+                            tp_s=max(4.0, 4.4 * (max(0.5, hs) ** 0.42)),
+                            wind_speed_ms=ws,
+                            freeboard_m=spec.profile.freeboard_meters,
+                            cumulative_stress=max(10.0, float(arr_hours[i]) * 0.4 * max(1.0, hs)),
+                            vessel_subtype=subtype_key_v,
+                            macro_archetype=macro_val_v,
+                            dt_seconds=3600.0,
+                        )
+                    )
+                    rate_surv = -math.log(max(1e-12, 1.0 - min(0.999999, p_1h)))
+                # Dimensionless 3h reference probability used solely as a dt-independent severity modulator
+                p_ref_3h = 1.0 - math.exp(-3.0 * rate_surv)
+                lam_hr = lam_base_hr * (0.5 + 4.0 * p_ref_3h)
             else:
-                lam = lam_base
+                lam_hr = lam_base_hr
 
             # Amplify when a storm pushes a ship onto a lee shore / shallow reef (< 35 m)
             if arr_depths[i] < 35.0 and ws >= 20.0:
-                lam *= 2.2
+                lam_hr *= 2.2
 
-            p_fail = 1.0 - math.exp(-lam * dt_frac)
+            p_fail = 1.0 - math.exp(-lam_hr * self.step_hours)
             w_storm[i] = s_prev * p_fail * float(harbor_clear_weight[i])
             track_survival[tid] = s_prev * (1.0 - p_fail)
+
+        # Precompute 14-day debris non-detection likelihood w_neg across all passage coordinates
+        w_neg = np.ones(n_pts, dtype=np.float64)
+        dp_la_arr = np.zeros(0, dtype=np.float64)
+        dp_lo_arr = np.zeros(0, dtype=np.float64)
+        dp_wn_arr = np.ones(0, dtype=np.float64)
+        if spec.no_debris_found and debris_profile:
+            dp_la_arr = np.array([r["lat"] for r in debris_profile], dtype=np.float64)
+            dp_lo_arr = np.array([r["lon"] for r in debris_profile], dtype=np.float64)
+            dp_wn_arr = np.array([r["neg_evidence_weight"] for r in debris_profile], dtype=np.float64)
+            for i in range(n_pts):
+                d2 = (dp_la_arr - arr_lats[i]) ** 2 + (dp_lo_arr - arr_lons[i]) ** 2
+                w_neg[i] = float(dp_wn_arr[int(np.argmin(d2))])
+        w_storm = w_storm * w_neg
 
         # 6B. Post-strike real ForwardDriftSimulator handoff for top storm-strike particles
         post_strike_lats = arr_lats.copy()
@@ -815,9 +902,14 @@ class VoyageInterceptEngine:
             p_st = w_storm / float(w_storm.sum())
             n_hand = min(35, n_pts)
             strike_idxs = rng.choice(n_pts, size=n_hand, replace=True, p=p_st)
-            active_primary = active_storm_tracks[0] if active_storm_tracks else (archival_storms[0] if archival_storms else None)
+            fallback_storm = (
+                active_storm_tracks[0]
+                if active_storm_tracks
+                else (archival_storms[0] if archival_storms else None)
+            )
             for s_idx in strike_idxs:
                 sla, slo, sth = float(arr_lats[s_idx]), float(arr_lons[s_idx]), float(arr_hours[s_idx])
+                node_storm = striking_storm_objs[int(s_idx)] or fallback_storm
                 uw0, vw0 = _seasonal_trade_wind_uv(sla, month)
                 env_s = EnvironmentalConditions(
                     u10_wind_m_s=uw0,
@@ -830,13 +922,14 @@ class VoyageInterceptEngine:
                     current_source=self._currents,
                     current_3d_grid=self._currents_3d,
                     month=month,
-                    active_cyclone=active_primary,
+                    loss_year=spec.year,
+                    active_cyclone=node_storm,
                 )
                 # Shift storm track relative to strike hour if StormTrack
-                if isinstance(active_primary, StormTrack):
-                    shifted_snaps = [(t_h - sth, cyc) for t_h, cyc in active_primary.waypoints]
+                if isinstance(node_storm, StormTrack):
+                    shifted_snaps = [(t_h - sth, cyc) for t_h, cyc in node_storm.waypoints]
                     env_s.active_cyclone = StormTrack.from_snapshots(
-                        active_primary.storm_name, active_primary.year, shifted_snaps
+                        node_storm.storm_name, node_storm.year, shifted_snaps
                     )
                 sim = ForwardDriftSimulator(
                     profile=spec.profile,
@@ -896,30 +989,23 @@ class VoyageInterceptEngine:
             if spec.year < 1836
             else np.ones(n_pts, dtype=np.float64)
         )
-        w_reef = (
+        w_reef_prior = (
             (0.55 * shoal_risk + 0.45 * (wreck_dens**1.2) + 0.15 * shoal_risk * wreck_dens)
             * dr_time_factor
             * harbor_clear_weight
             * corridor_jacobian
         )
+        w_reef = w_reef_prior * w_neg
 
         # 6D. Evaluate H_structural (Sudden Structural/Cargo/Fire + Negative Evidence)
-        w_neg = np.ones(n_pts, dtype=np.float64)
-        if spec.no_debris_found and debris_profile:
-            dp_la = np.array([r["lat"] for r in debris_profile])
-            dp_lo = np.array([r["lon"] for r in debris_profile])
-            dp_wn = np.array([r["neg_evidence_weight"] for r in debris_profile])
-            for i in range(n_pts):
-                d2 = (dp_la - arr_lats[i]) ** 2 + (dp_lo - arr_lons[i]) ** 2
-                w_neg[i] = float(dp_wn[int(np.argmin(d2))])
-
         # Fatigue exposure rises with cumulative time at sea and distance from port shelter
         prog_frac = np.clip(arr_hours / max(24.0, max_h), 0.05, 1.0)
         fatigue_curve = 0.45 + 0.55 * np.sin(math.pi * np.clip(prog_frac, 0.05, 0.95))
         pelagic_boost = np.where(arr_depths > 150.0, 1.25, 0.70) if spec.no_debris_found else np.ones(n_pts)
-        w_struct = fatigue_curve * (1.0 + 0.08 * hs_m) * w_neg * pelagic_boost * harbor_clear_weight * corridor_jacobian
+        w_struct_prior = fatigue_curve * (1.0 + 0.08 * hs_m) * pelagic_boost * harbor_clear_weight * corridor_jacobian
+        w_struct = w_struct_prior * w_neg
 
-        # 7. Common 2D spatial grid spanning the voyage ensemble
+        # 7. Common 2D spatial grid spanning the voyage ensemble (with per-row cos(lat) spherical cell area)
         all_la = np.concatenate([arr_lats, storm_sample_lats])
         all_lo = np.concatenate([arr_lons, storm_sample_lons])
         pad_la = max(0.6, 0.12 * float(all_la.max() - all_la.min()))
@@ -927,12 +1013,10 @@ class VoyageInterceptEngine:
         grid_lats = np.linspace(float(all_la.min()) - pad_la, float(all_la.max()) + pad_la, self.grid_size)
         grid_lons = np.linspace(float(all_lo.min()) - pad_lo, float(all_lo.max()) + pad_lo, self.grid_size)
 
-        ref_lat = float(np.mean(all_la))
         dlat_km = abs(float(grid_lats[1] - grid_lats[0])) * (METERS_PER_DEGREE_LAT / 1000.0)
-        dlon_km = abs(float(grid_lons[1] - grid_lons[0])) * (
-            METERS_PER_DEGREE_LAT * max(0.05, math.cos(math.radians(ref_lat))) / 1000.0
-        )
-        cell_area_km2 = max(1e-4, dlat_km * dlon_km)
+        dlon_eq_km = abs(float(grid_lons[1] - grid_lons[0])) * (METERS_PER_DEGREE_LAT / 1000.0)
+        cos_rows_g = np.maximum(0.05, np.cos(np.radians(grid_lats)))[:, None]
+        cell_area_km2 = np.maximum(1e-4, (dlat_km * dlon_eq_km) * np.broadcast_to(cos_rows_g, (self.grid_size, self.grid_size)))
 
         # 8. Automatic Bayesian evidence weights across competing hypotheses
         has_confirmed_hurricane = (
@@ -964,6 +1048,17 @@ class VoyageInterceptEngine:
                 alpha_storm, alpha_reef, alpha_struct = 0.25, 0.55, 0.20
             else:
                 alpha_storm, alpha_reef, alpha_struct = 0.30, 0.35, 0.35
+
+        # Bayes marginal likelihood update for 14-day debris non-detection across competing hypotheses
+        if spec.no_debris_found and n_pts > 0:
+            ev_storm = float(np.sum(w_storm)) / max(1e-12, float(np.sum(w_storm / np.maximum(1e-4, w_neg))))
+            ev_reef = float(np.sum(w_reef)) / max(1e-12, float(np.sum(w_reef_prior)))
+            ev_struct = float(np.sum(w_struct)) / max(1e-12, float(np.sum(w_struct_prior)))
+            alpha_storm *= max(0.05, ev_storm)
+            alpha_reef *= max(0.05, ev_reef)
+            alpha_struct *= max(0.05, ev_struct)
+            a_tot = max(1e-12, alpha_storm + alpha_reef + alpha_struct)
+            alpha_storm, alpha_reef, alpha_struct = alpha_storm / a_tot, alpha_reef / a_tot, alpha_struct / a_tot
 
         # Mask dry land cells out of final seafloor density surfaces
         land_mask = np.zeros((self.grid_size, self.grid_size), dtype=bool)

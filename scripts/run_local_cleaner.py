@@ -28,6 +28,10 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import urllib.error
 import urllib.request
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 # ---------------------------------------------------------------------------
 # Constants & Allowed Schemas (matched to scripts/verify_cleaned_corpus.py)
 # ---------------------------------------------------------------------------
@@ -161,14 +165,22 @@ def extract_infobox_hints(raw_text: str) -> str:
     return " | ".join(hints) if hints else "None"
 
 
+_ALLOWED_ARTICLES_ROOT = (Path(__file__).resolve().parents[1] / "data" / "raw" / "articles").resolve()
+
+
 def load_article_text(record: Dict[str, Any]) -> str:
-    """Load complete wikitext from cached article JSON if available, falling back to JSONL record."""
+    """Load complete wikitext from cached article JSON inside data/raw/articles, else JSONL record."""
     local_path = record.get("local_path")
     if local_path:
-        p = Path(local_path)
-        if p.exists():
+        cand_p = Path(local_path)
+        resolved = (
+            cand_p.resolve()
+            if cand_p.is_absolute()
+            else (Path(__file__).resolve().parents[1] / cand_p).resolve()
+        )
+        if resolved.is_relative_to(_ALLOWED_ARTICLES_ROOT) and resolved.is_file():
             try:
-                data = json.loads(p.read_text(encoding="utf-8"))
+                data = json.loads(resolved.read_text(encoding="utf-8"))
                 return data.get("full_text") or data.get("extract_snippet") or ""
             except Exception:
                 pass
@@ -753,10 +765,14 @@ def load_jsonl(path: Path) -> List[Dict[str, Any]]:
         return []
     rows = []
     with path.open("r", encoding="utf-8") as f:
-        for line in f:
+        for line_no, line in enumerate(f, start=1):
             s = line.strip()
-            if s:
+            if not s:
+                continue
+            try:
                 rows.append(json.loads(s))
+            except json.JSONDecodeError:
+                print(f"  Warning: skipping malformed/truncated JSONL line {line_no} in {path}", file=sys.stderr)
     return rows
 
 
@@ -770,7 +786,11 @@ def run_pass1(
     """Run Pass 1 fast triage over raw_records with incremental checkpointing."""
     triage_path.parent.mkdir(parents=True, exist_ok=True)
     existing = load_jsonl(triage_path) if resume else []
-    done_titles = {r["title"] for r in existing if "title" in r}
+    done_titles = {
+        r["title"]
+        for r in existing
+        if "title" in r and not str(r.get("rejection_reason") or "").startswith("pass1_error:")
+    }
     pending = [r for r in raw_records if r.get("title") not in done_titles]
 
     print(
@@ -890,7 +910,13 @@ def run_pass2(
         candidates = list(raw_records)
 
     existing_p2 = load_jsonl(pass2_checkpoint) if resume else []
-    done_p2_titles = {r["title"] for r in existing_p2 if "title" in r}
+    done_p2_titles = {
+        r["title"]
+        for r in existing_p2
+        if "title" in r
+        and r.get("status") in ("kept", "rejected")
+        and (r.get("record") or {}).get("rejection_stage") != "pass2_error"
+    }
     pending = [r for r in candidates if r.get("title") not in done_p2_titles]
 
     print(
@@ -930,7 +956,7 @@ def run_pass2(
                         entry = fut.result()
                     except Exception as exc:
                         entry = {
-                            "status": "rejected",
+                            "status": "error",
                             "title": rec.get("title"),
                             "record": {
                                 "title": rec.get("title"),
@@ -969,8 +995,9 @@ def run_pass2(
         t = entry.get("title")
         if entry.get("status") == "kept" and entry.get("record"):
             kept_by_title[t] = entry["record"]
-        elif entry.get("record"):
-            pass2_rejected.append(entry["record"])
+        elif entry.get("status") == "rejected" and entry.get("record"):
+            if entry["record"].get("rejection_stage") != "pass2_error" and t not in kept_by_title:
+                pass2_rejected.append(entry["record"])
 
     kept_records = list(kept_by_title.values())
     all_rejected = pass1_rejected + pass2_rejected
@@ -1001,17 +1028,19 @@ def main() -> int:
         default="both",
         help="Which pass to run: '1' (triage), '2' (deep extraction), or 'both'.",
     )
+    from src.config import settings
+
     parser.add_argument(
         "--base-url",
-        default="http://localhost:8080/v1",
-        help="OpenAI-compatible base URL (llama-server default: http://localhost:8080/v1).",
+        default=settings.llm_host_url,
+        help="OpenAI-compatible base URL (default from settings.llm_host_url).",
     )
     parser.add_argument(
         "--model",
         default=None,
         help="Optional model name/path label; auto-detected from /v1/models if omitted.",
     )
-    parser.add_argument("--api-key", default=None, help="Optional API key if server requires auth.")
+    parser.add_argument("--api-key", default=settings.llm_api_key, help="Optional API key if server requires auth.")
     parser.add_argument(
         "--input",
         default="data/raw/wikipedia_maritime_extracts.jsonl",
