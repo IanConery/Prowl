@@ -47,11 +47,13 @@ environment:
   archival_storm:
     storm_name: July_1715_Plate_Fleet_Hurricane
     year: 1715
-    eye_lat: 27.10
-    eye_lon: -80.15
+    eye_lat: 26.78
+    eye_lon: -79.93
     v_max_m_s: 54.0
     p_central_hpa: 940.0
     r_max_km: 40.0
+    u_trans_m_s: -2.2
+    v_trans_m_s: 3.6
 downstream_evidence:
   description: >-
     Survivors & salvaged bullion camp established on barrier beach directly

@@ -60,13 +60,13 @@ environment:
   archival_storm:
     storm_name: October_1631_Campeche_Norte_Cyclone
     year: 1631
-    eye_lat: 20.40
-    eye_lon: -91.40
+    eye_lat: 20.45
+    eye_lon: -90.65
     v_max_m_s: 42.0
     p_central_hpa: 968.0
     r_max_km: 55.0
-    u_trans_m_s: -3.5
-    v_trans_m_s: -2.5
+    u_trans_m_s: -0.9
+    v_trans_m_s: -0.8
 downstream_evidence:
   description: >-
     Launch carrying 39 survivors driven south-southwest onto Cayo Arcas / Campeche coast after sinking

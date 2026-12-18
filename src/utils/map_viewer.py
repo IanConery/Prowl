@@ -255,18 +255,19 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   html, body { height: 100%; margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0b1622; color: #e6edf3; }
   #app { display: flex; height: 100%; width: 100%; }
   #sidebar {
-    width: 365px; min-width: 320px; max-width: 420px; height: 100%; overflow-y: auto;
+    width: 365px; min-width: 320px; max-width: 420px; height: 100%; overflow-y: auto; overflow-x: hidden;
     background: #101d2c; border-right: 1px solid #24374d; padding: 14px 16px; z-index: 900;
   }
   #map { flex: 1; height: 100%; background: #0a1929; }
   h1 { font-size: 16px; margin: 0 0 8px 0; color: #8ad8ff; letter-spacing: 0.2px; }
   h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.7px; color: #7fa2c4; margin: 14px 0 6px 0; border-bottom: 1px solid #22354a; padding-bottom: 4px; }
-  .controls { display: flex; gap: 6px; margin-bottom: 10px; }
+  .controls { display: flex; gap: 6px; margin-bottom: 10px; width: 100%; min-width: 0; }
   select, button {
     background: #172a3f; color: #e6edf3; border: 1px solid #2f4b68; border-radius: 5px;
     padding: 6px 8px; font-size: 13px; cursor: pointer;
   }
-  select { flex: 1; }
+  select { flex: 1 1 0%; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button { flex: 0 0 auto; }
   button:hover { background: #1f3955; }
   .badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; margin-right: 4px; }
   .badge-missing { background: #5a2c10; color: #ffb36b; }

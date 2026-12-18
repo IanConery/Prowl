@@ -145,10 +145,23 @@ class TropicalCyclone:
         return u_total, v_total, pressure_hpa
 
     def at_elapsed_hours(self, elapsed_hours: float) -> "TropicalCyclone":
-        """Advect storm eye along its translation velocity vector by ``elapsed_hours``."""
+        """Advect storm eye along its translation velocity vector by ``elapsed_hours``.
+
+        Single-fix archival reconstructions have tangent velocity known near the loss window
+        rather than a multi-day best-track table; beyond ``10 h``, forward linear projection
+        smoothly tapers over a ``4 h`` e-folding horizon (asymptoting at ``14 h``) so long
+        post-sinking debris windows do not project a single-point storm hundreds of km across
+        a basin onto the opposite side of floating wreckage.
+        """
         if elapsed_hours == 0.0 or (self.u_trans_m_s == 0.0 and self.v_trans_m_s == 0.0):
             return self
-        dt_s = elapsed_hours * 3600.0
+        if elapsed_hours > 10.0:
+            eff_hours = 10.0 + 4.0 * (1.0 - math.exp(-(elapsed_hours - 10.0) / 4.0))
+        elif elapsed_hours < -10.0:
+            eff_hours = -10.0 - 4.0 * (1.0 - math.exp((elapsed_hours + 10.0) / 4.0))
+        else:
+            eff_hours = elapsed_hours
+        dt_s = eff_hours * 3600.0
         dlat, dlon = meters_to_lat_lon_offsets(
             self.u_trans_m_s * dt_s,
             self.v_trans_m_s * dt_s,

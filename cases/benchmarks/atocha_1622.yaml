@@ -52,6 +52,8 @@ environment:
     v_max_m_s: 52.0
     p_central_hpa: 942.0
     r_max_km: 42.0
+    u_trans_m_s: -1.5
+    v_trans_m_s: 3.2
 downstream_evidence:
   description: >-
     5 survivors rescued clinging to Atocha mizzenmast & floating wreckage north

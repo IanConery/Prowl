@@ -72,6 +72,40 @@ def _extract_storm_frames(res: CaseBenchmarkResult, total_hours: float, steps: i
     return frames
 
 
+def _truncate_bwd_trajectory_to_horizon(
+    traj: List[ tuple[float, float, float] ] | List[Any],
+    horizon_hours: float,
+) -> List[List[float]]:
+    """Clip a reverse clue trajectory ( integrated to 1.3x for Monte Carlo sink-time sampling ) at 1.0x horizon_hours."""
+    if len(traj) < 2 or horizon_hours <= 0.0:
+        return []
+    horizon_s = horizon_hours * 3600.0
+    clipped: List[tuple[float, float, float]] = []
+    for idx, pt in enumerate(traj):
+        t_s, la, lo = float(pt[0]), float(pt[1]), float(pt[2])
+        if t_s <= horizon_s + 1e-6:
+            clipped.append((t_s, la, lo))
+        else:
+            if idx > 0:
+                t0, la0, lo0 = float(traj[idx - 1][0]), float(traj[idx - 1][1]), float(traj[idx - 1][2])
+                if horizon_s > t0 + 1e-6:
+                    w = (horizon_s - t0) / max(1e-6, t_s - t0)
+                    clipped.append((horizon_s, la0 + w * (la - la0), lo0 + w * (lo - lo0)))
+            break
+    if len(clipped) < 2:
+        return []
+    t_stride = max(1, len(clipped) // 16)
+    out = [
+        [round(pt[0] / 3600.0, 2), round(pt[1], 4), round(pt[2], 4)]
+        for pt in clipped[::t_stride]
+    ]
+    last_pt = clipped[-1]
+    last_h = round(last_pt[0] / 3600.0, 2)
+    if out[-1][0] < last_h or (out[-1][1] != round(last_pt[1], 4) or out[-1][2] != round(last_pt[2], 4)):
+        out.append([last_h, round(last_pt[1], 4), round(last_pt[2], 4)])
+    return out
+
+
 def serialize_case_for_explorer(
     case_key: str,
     res: CaseBenchmarkResult,
@@ -109,18 +143,13 @@ def serialize_case_for_explorer(
             })
 
     bwd_trajs: List[List[List[float]]] = []
-    if bi is not None and bi.backward_result is not None:
+    if bi is not None and bi.backward_result is not None and bwd_h > 0.0:
         vparts = bi.backward_result.valid_particles
         bstride = max(1, len(vparts) // 26)
         for bp in vparts[::bstride]:
-            if len(bp.trajectory) < 2:
-                continue
-            t_stride = max(1, len(bp.trajectory) // 16)
-            bpts = [
-                [round(pt[0] / 3600.0, 2), round(pt[1], 4), round(pt[2], 4)]
-                for pt in bp.trajectory[::t_stride]
-            ]
-            bwd_trajs.append(bpts)
+            bpts = _truncate_bwd_trajectory_to_horizon(bp.trajectory, bwd_h)
+            if len(bpts) >= 2:
+                bwd_trajs.append(bpts)
 
     # Compact 25x25 posterior density grid for live client-side Bayesian negative-survey re-weighting
     posterior_grid: Optional[Dict[str, Any]] = None
@@ -168,14 +197,15 @@ _EXPLORER_HTML = r"""<!DOCTYPE html>
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #09131e; color: #e6edf3; }
-  #app { display: flex; height: 100%; width: 100%; }
+  #app { display: flex; height: 100%; width: 100%; overflow: hidden; }
   #sidebar {
     width: 410px; min-width: 340px; max-width: 450px; height: 100%; display: flex; flex-direction: column;
-    background: #0f1c2b; border-right: 1px solid #22364d; z-index: 900;
+    background: #0f1c2b; border-right: 1px solid #22364d; z-index: 900; overflow: hidden;
   }
-  .sb-header { padding: 12px 15px 10px 15px; border-bottom: 1px solid #1e3248; background: #0c1724; }
-  .sb-body { flex: 1; overflow-y: auto; padding: 12px 15px 16px 15px; }
-  #map { flex: 1; height: 100%; background: #081523; position: relative; }
+  .sb-header { padding: 12px 15px 10px 15px; border-bottom: 1px solid #1e3248; background: #0c1724; overflow: hidden; }
+  .sb-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px 15px 16px 15px; }
+  #map { flex: 1; min-width: 0; height: 100%; background: #081523; position: relative; }
+  #map.drawing-survey, #map.drawing-survey .leaflet-interactive { cursor: crosshair !important; }
   h1 { font-size: 15.5px; margin: 0 0 8px 0; color: #7dd3fc; letter-spacing: 0.2px; }
   h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.7px; color: #7fa2c4; margin: 13px 0 6px 0; border-bottom: 1px solid #1e3248; padding-bottom: 3px; }
   .filter-bar { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
@@ -184,12 +214,16 @@ _EXPLORER_HTML = r"""<!DOCTYPE html>
     padding: 3px 9px; font-size: 11.5px; cursor: pointer; font-weight: 500;
   }
   .chip.active { background: #0284c7; color: #ffffff; border-color: #38bdf8; }
-  .controls { display: flex; gap: 6px; }
+  .controls { display: flex; gap: 6px; width: 100%; min-width: 0; align-items: center; }
   select, button, input[type="file"] {
     background: #16293e; color: #e6edf3; border: 1px solid #2d4967; border-radius: 5px;
     padding: 6px 8px; font-size: 12.5px; cursor: pointer;
   }
-  select { flex: 1; }
+  select {
+    flex: 1 1 0%; min-width: 0; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .controls button { flex: 0 0 auto; }
   button:hover { background: #1e3854; }
   button.btn-accent { background: #0369a1; border-color: #38bdf8; }
   button.btn-warn { background: #7f1d1d; border-color: #f43f5e; }
@@ -216,15 +250,72 @@ _EXPLORER_HTML = r"""<!DOCTYPE html>
   .panel-box { background: #132335; border: 1px solid #233a54; border-radius: 6px; padding: 9px 10px; margin: 8px 0; }
   .slider-row { display: flex; align-items: center; gap: 7px; margin-top: 6px; }
   input[type="range"] { flex: 1; accent-color: #38bdf8; }
-  .legend { display: flex; flex-wrap: wrap; gap: 7px; font-size: 11px; margin-top: 8px; }
-  .leg-item { display: flex; align-items: center; gap: 4px; }
-  .swatch { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   .status-pill { font-size: 11px; color: #6ee7a8; margin-top: 5px; }
+
+  /* Dark-themed Top-Right Leaflet Overlay Menu with Inline Visual Swatches */
+  .leaflet-control-layers {
+    background: rgba(12, 23, 36, 0.94) !important;
+    color: #e6edf3 !important;
+    border: 1px solid #2a435e !important;
+    border-radius: 7px !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45) !important;
+    backdrop-filter: blur(6px);
+  }
+  .leaflet-control-layers-expanded { padding: 8px 11px !important; max-height: 74vh; overflow-y: auto; }
+  .leaflet-control-layers label {
+    display: flex !important; align-items: center; gap: 5px;
+    margin: 3px 0 !important; font-size: 11.8px; color: #dbe7f3; cursor: pointer;
+  }
+  .leaflet-control-layers label > span { display: inline-flex; align-items: center; gap: 6px; }
+  .leaflet-control-layers-separator { border-top-color: #233a54 !important; margin: 6px 0 !important; }
+  .leaflet-control-layers input[type="checkbox"], .leaflet-control-layers input[type="radio"] {
+    accent-color: #38bdf8; margin: 0 2px 0 0 !important;
+  }
+  .lyr-lbl { display: inline-flex; align-items: center; gap: 6px; line-height: 1.25; white-space: nowrap; }
+  .lyr-ico { width: 24px; height: 14px; flex: 0 0 24px; display: inline-block; vertical-align: middle; }
+  .leaflet-control-layers label.layer-disabled {
+    opacity: 0.40; cursor: not-allowed !important;
+  }
+  .leaflet-control-layers label.layer-disabled input { cursor: not-allowed !important; }
+  .lyr-sub { font-size: 10px; color: #94a3b8; font-weight: 400; margin-left: 2px; }
+
+  /* Floating On-Map Visual Legend Control (Bottom-Right) */
+  .map-legend-ctrl {
+    background: rgba(12, 23, 36, 0.93);
+    border: 1px solid #2a435e;
+    border-radius: 7px;
+    color: #e6edf3;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(6px);
+    min-width: 248px;
+    max-width: 340px;
+    font-size: 11.2px;
+    user-select: none;
+  }
+  .map-legend-hdr {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 10px; border-bottom: 1px solid #1e3248; cursor: pointer;
+    font-weight: 600; font-size: 11.5px; color: #7dd3fc; letter-spacing: 0.3px;
+  }
+  .map-legend-ctrl.collapsed .map-legend-body { display: none; }
+  .map-legend-ctrl.collapsed .map-legend-hdr { border-bottom: none; }
+  .map-legend-body { padding: 7px 10px 9px 10px; max-height: 46vh; overflow-y: auto; }
+  .leg-sec-title {
+    font-size: 9.8px; text-transform: uppercase; letter-spacing: 0.6px;
+    color: #7fa2c4; margin: 5px 0 3px 0; font-weight: 600;
+  }
+  .leg-sec-title:first-child { margin-top: 0; }
+  .leg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; }
+  .leg-row { display: flex; align-items: center; gap: 6px; color: #d6e3f0; line-height: 1.25; white-space: nowrap; }
+  .leg-row.dimmed { opacity: 0.42; }
+  .wind-badge-icon { background: transparent !important; border: none !important; }
+
   @media (max-width: 860px) {
     #app { flex-direction: column; }
     #sidebar { width: 100%; max-width: none; height: 46%; border-right: none; border-bottom: 1px solid #22364d; }
     #map { height: 54%; }
+    .map-legend-ctrl { max-width: 260px; font-size: 10.5px; }
+    .leg-grid { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -259,6 +350,35 @@ const CASES = PAYLOAD.cases;
 const META = PAYLOAD.meta;
 const ALL_KEYS = Object.keys(CASES);
 
+// Reusable inline SVG symbols shared between the Top-Right Overlay Selector and the On-Map Legend
+const SVGS = {
+  contours: `<svg class="lyr-ico" viewBox="0 0 24 14"><rect x="1" y="1" width="22" height="12" rx="5" fill="#14b8a6" fill-opacity="0.28" stroke="#14b8a6" stroke-width="1.5"/><rect x="5" y="3" width="14" height="8" rx="3.5" fill="#f59e0b" fill-opacity="0.38" stroke="#f59e0b" stroke-width="1.3"/><rect x="9" y="5" width="6" height="4" rx="1.8" fill="#ef4444" fill-opacity="0.7" stroke="#ef4444" stroke-width="1.1"/></svg>`,
+  c50: `<svg class="lyr-ico" viewBox="0 0 24 14"><rect x="3" y="2" width="18" height="10" rx="3" fill="#ef4444" fill-opacity="0.42" stroke="#ef4444" stroke-width="2"/></svg>`,
+  c80: `<svg class="lyr-ico" viewBox="0 0 24 14"><rect x="3" y="2" width="18" height="10" rx="3" fill="#f59e0b" fill-opacity="0.30" stroke="#f59e0b" stroke-width="1.8"/></svg>`,
+  c95: `<svg class="lyr-ico" viewBox="0 0 24 14"><rect x="3" y="2" width="18" height="10" rx="3" fill="#14b8a6" fill-opacity="0.22" stroke="#14b8a6" stroke-width="1.8"/></svg>`,
+  c95Miss: `<svg class="lyr-ico" viewBox="0 0 24 14"><rect x="3" y="2" width="18" height="10" rx="3" fill="#fb923c" fill-opacity="0.25" stroke="#f97316" stroke-width="1.8"/></svg>`,
+  anchors: `<svg class="lyr-ico" viewBox="0 0 24 14"><circle cx="6.5" cy="7" r="4" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/><circle cx="17.5" cy="7" r="4.6" fill="#fde047" stroke="#dc2626" stroke-width="2"/></svg>`,
+  peak: `<svg class="lyr-ico" viewBox="0 0 24 14"><circle cx="12" cy="7" r="4.8" fill="#fde047" stroke="#dc2626" stroke-width="2.2"/></svg>`,
+  lkp: `<svg class="lyr-ico" viewBox="0 0 24 14"><circle cx="12" cy="7" r="4.3" fill="#e0f2fe" stroke="#0284c7" stroke-width="2.2"/></svg>`,
+  lkpOval: `<svg class="lyr-ico" viewBox="0 0 24 14"><ellipse cx="12" cy="7" rx="9.5" ry="4.8" fill="#38bdf8" fill-opacity="0.12" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3 2.5"/></svg>`,
+  altHyp: `<svg class="lyr-ico" viewBox="0 0 24 14"><circle cx="12" cy="7" r="4.2" fill="#cffafe" stroke="#06b6d4" stroke-width="2.1"/></svg>`,
+  postPeak: `<svg class="lyr-ico" viewBox="0 0 24 14"><circle cx="12" cy="7" r="4.8" fill="#22d3ee" stroke="#0891b2" stroke-width="2.2"/></svg>`,
+  foundWreck: `<svg class="lyr-ico" viewBox="0 0 24 14"><circle cx="12" cy="7" r="5.3" fill="#4ade80" stroke="#14532d" stroke-width="1.8"/><circle cx="12" cy="7" r="2.3" fill="#052e16" stroke="#ffffff" stroke-width="1"/></svg>`,
+  storm: `<svg class="lyr-ico" viewBox="0 0 24 14"><line x1="1" y1="11" x2="23" y2="3" stroke="#f43f5e" stroke-width="1.8" stroke-dasharray="3 2.5"/><circle cx="14" cy="6.5" r="4.8" fill="#e11d48" fill-opacity="0.2" stroke="#e11d48" stroke-width="1.5"/><circle cx="14" cy="6.5" r="1.8" fill="#e11d48" stroke="#fff" stroke-width="0.9"/></svg>`,
+  galeWind: `<svg class="lyr-ico" viewBox="0 0 24 14"><line x1="3" y1="7" x2="19" y2="7" stroke="#38bdf8" stroke-width="2"/><polyline points="14,3.5 19.5,7 14,10.5" fill="none" stroke="#38bdf8" stroke-width="2"/></svg>`,
+  fwdDrift: `<svg class="lyr-ico" viewBox="0 0 24 14"><path d="M2,10 Q10,3 19,5" fill="none" stroke="#22c55e" stroke-width="1.7"/><circle cx="19.5" cy="5" r="2.2" fill="#22c55e"/><path d="M2,12 Q11,8 19,10" fill="none" stroke="#38bdf8" stroke-width="1.7"/><circle cx="19.5" cy="10" r="2.2" fill="#38bdf8"/></svg>`,
+  grounded: `<svg class="lyr-ico" viewBox="0 0 24 14"><line x1="2" y1="7" x2="17" y2="7" stroke="#22c55e" stroke-width="1.8"/><circle cx="18.5" cy="7" r="2.6" fill="#22c55e"/></svg>`,
+  foundered: `<svg class="lyr-ico" viewBox="0 0 24 14"><line x1="2" y1="7" x2="17" y2="7" stroke="#38bdf8" stroke-width="1.8"/><circle cx="18.5" cy="7" r="2.6" fill="#38bdf8"/></svg>`,
+  clueRewind: `<svg class="lyr-ico" viewBox="0 0 24 14"><circle cx="20" cy="7" r="3.2" fill="#f3e8ff" stroke="#a855f7" stroke-width="1.8"/><line x1="16.5" y1="7" x2="4" y2="7" stroke="#c084fc" stroke-width="1.8" stroke-dasharray="3 2.5"/><polyline points="7.5,4 3.5,7 7.5,10" fill="none" stroke="#c084fc" stroke-width="1.7"/></svg>`,
+  negSurvey: `<svg class="lyr-ico" viewBox="0 0 24 14"><rect x="3" y="2" width="18" height="10" fill="#64748b" fill-opacity="0.28" stroke="#f43f5e" stroke-width="1.8" stroke-dasharray="3.5 2.5"/></svg>`,
+  particles: `<svg class="lyr-ico" viewBox="0 0 24 14"><circle cx="6" cy="5" r="2.1" fill="#22c55e"/><circle cx="11" cy="9.5" r="2.1" fill="#22c55e"/><circle cx="15" cy="4.5" r="2.1" fill="#3b82f6"/><circle cx="19" cy="8.5" r="2.1" fill="#3b82f6"/></svg>`,
+  scatterExp: `<svg class="lyr-ico" viewBox="0 0 24 14"><ellipse cx="8" cy="7" rx="6" ry="4" fill="#fb923c" fill-opacity="0.2" stroke="#fb923c" stroke-width="1.6" stroke-dasharray="2 2"/><rect x="13" y="2.5" width="9" height="9" fill="none" stroke="#d97706" stroke-width="1.6" stroke-dasharray="4 2.5"/></svg>`,
+  debrisOnly: `<svg class="lyr-ico" viewBox="0 0 24 14"><ellipse cx="12" cy="7" rx="8.5" ry="4.5" fill="#fb923c" fill-opacity="0.2" stroke="#fb923c" stroke-width="1.6" stroke-dasharray="2 2"/></svg>`,
+  expBox: `<svg class="lyr-ico" viewBox="0 0 24 14"><rect x="3" y="2" width="18" height="10" fill="#fef3c7" fill-opacity="0.08" stroke="#d97706" stroke-width="1.8" stroke-dasharray="4.5 2.5"/></svg>`,
+  naiveCircle: `<svg class="lyr-ico" viewBox="0 0 24 14"><circle cx="12" cy="7" r="5.5" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="3.5 2.5"/></svg>`,
+  customGj: `<svg class="lyr-ico" viewBox="0 0 24 14"><polygon points="4,11 9,3 19,4 17,11" fill="#a3e635" fill-opacity="0.22" stroke="#a3e635" stroke-width="1.7"/></svg>`
+};
+
 const oceanTiles = L.tileLayer(
   "https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}",
   { attribution: "Esri, GEBCO, NOAA, National Geographic", maxZoom: 13 }
@@ -278,31 +398,87 @@ const osmTiles = L.tileLayer(
 
 const map = L.map("map", { center: [24.8, -77.5], zoom: 5, layers: [oceanTiles, oceanLabels] });
 
+// Couple ESRI ocean reference labels strictly to ESRI Ocean Bathymetry base layer (fixes label bleed onto OSM/Dark)
+map.on("baselayerchange", (e) => {
+  if (e.name === "ESRI Ocean Bathymetry") {
+    if (!map.hasLayer(oceanLabels)) map.addLayer(oceanLabels);
+  } else {
+    if (map.hasLayer(oceanLabels)) map.removeLayer(oceanLabels);
+  }
+});
+
 const contourGroup = L.layerGroup().addTo(map);
 const anchorGroup = L.layerGroup().addTo(map);
-const surveyGroup = L.layerGroup().addTo(map);
+const groundTruthGroup = L.layerGroup().addTo(map);
 const stormGroup = L.layerGroup().addTo(map);
 const replayGroup = L.layerGroup().addTo(map);
+const clueGroup = L.layerGroup().addTo(map);
+const surveyGroup = L.layerGroup().addTo(map);
 const particleGroup = L.layerGroup().addTo(map);
 const postGroup = L.layerGroup().addTo(map);
 const customGroup = L.layerGroup().addTo(map);
 const naiveGroup = L.layerGroup();
 
-L.control.layers(
+const LAYER_LABELS = {
+  contours: `<span class="lyr-lbl">${SVGS.contours}<span>HPD Search Contours (50/80/95%)</span></span>`,
+  anchors: `<span class="lyr-lbl">${SVGS.anchors}<span>LKP, Prior Oval &amp; MAP Peak</span></span>`,
+  found: `<span class="lyr-lbl" id="lblFoundWreck">${SVGS.foundWreck}<span>Actual Found Wreck Site<span class="lyr-sub" id="subFoundWreck"></span></span></span>`,
+  storm: `<span class="lyr-lbl">${SVGS.storm}<span>Storm Track / Gale Wind Field</span></span>`,
+  fwd: `<span class="lyr-lbl">${SVGS.fwdDrift}<span>Forward Drift Trajectories</span></span>`,
+  clue: `<span class="lyr-lbl" id="lblClueRewind">${SVGS.clueRewind}<span>Downstream Clue &amp; Rewind<span class="lyr-sub" id="subClueRewind"></span></span></span>`,
+  survey: `<span class="lyr-lbl">${SVGS.negSurvey}<span>Prior &amp; Simulated Surveys</span></span>`,
+  particles: `<span class="lyr-lbl">${SVGS.particles}<span>Terminal Seafloor Particles</span></span>`,
+  post: `<span class="lyr-lbl">${SVGS.scatterExp}<span>Debris Scatter &amp; Expeditions</span></span>`,
+  naive: `<span class="lyr-lbl">${SVGS.naiveCircle}<span>Naive Historical Search Circle</span></span>`,
+  custom: `<span class="lyr-lbl">${SVGS.customGj}<span>Custom Imported GeoJSON</span></span>`
+};
+
+const layersControl = L.control.layers(
   { "ESRI Ocean Bathymetry": oceanTiles, "CartoDB Dark": darkTiles, "OpenStreetMap": osmTiles },
   {
-    "HPD Search Contours (50/80/95%)": contourGroup,
-    "LKP, Hypotheses & MAP Peak": anchorGroup,
-    "Storm Track & Wind Radii Replay": stormGroup,
-    "Animated Drift Trajectories": replayGroup,
-    "Prior & Simulated Negative Surveys": surveyGroup,
-    "Terminal Particle Cloud": particleGroup,
-    "Storm Debris Scatter & Expeditions": postGroup,
-    "Custom Imported GeoJSON": customGroup,
-    "Naive Historical Search Circle": naiveGroup
+    [LAYER_LABELS.contours]: contourGroup,
+    [LAYER_LABELS.anchors]: anchorGroup,
+    [LAYER_LABELS.found]: groundTruthGroup,
+    [LAYER_LABELS.storm]: stormGroup,
+    [LAYER_LABELS.fwd]: replayGroup,
+    [LAYER_LABELS.clue]: clueGroup,
+    [LAYER_LABELS.survey]: surveyGroup,
+    [LAYER_LABELS.particles]: particleGroup,
+    [LAYER_LABELS.post]: postGroup,
+    [LAYER_LABELS.naive]: naiveGroup,
+    [LAYER_LABELS.custom]: customGroup
   },
   { collapsed: true }
 ).addTo(map);
+
+// Floating On-Map Visual Legend (Bottom-Right)
+let legendCollapsed = false;
+const legendControl = L.control({ position: "bottomright" });
+legendControl.onAdd = function () {
+  const div = L.DomUtil.create("div", "map-legend-ctrl");
+  div.id = "mapLegendCtrl";
+  L.DomEvent.disableClickPropagation(div);
+  L.DomEvent.disableScrollPropagation(div);
+  div.innerHTML = `
+    <div class="map-legend-hdr" id="mapLegendHdr" title="Toggle on-map legend">
+      <span>Map Key &amp; Overlay Legend</span>
+      <span id="mapLegendCaret">&#9662;</span>
+    </div>
+    <div class="map-legend-body" id="mapLegendBody"></div>
+  `;
+  return div;
+};
+legendControl.addTo(map);
+
+document.addEventListener("click", (ev) => {
+  const hdr = ev.target && ev.target.closest ? ev.target.closest("#mapLegendHdr") : null;
+  if (!hdr) return;
+  legendCollapsed = !legendCollapsed;
+  const ctrl = document.getElementById("mapLegendCtrl");
+  const caret = document.getElementById("mapLegendCaret");
+  if (ctrl) ctrl.classList.toggle("collapsed", legendCollapsed);
+  if (caret) caret.innerHTML = legendCollapsed ? "&#9652;" : "&#9662;";
+});
 
 let activeFilter = "all";
 let activeKey = ALL_KEYS[0];
@@ -315,6 +491,20 @@ let drawMode = false;
 let drawStartLatLng = null;
 let tempRect = null;
 let updatedPeakMarker = null;
+let userWantsGroundTruth = true;
+let userWantsClueRewind = true;
+let syncingOverlayLocks = false;
+
+map.on("overlayadd", (e) => {
+  if (syncingOverlayLocks) return;
+  if (e.layer === groundTruthGroup) userWantsGroundTruth = true;
+  if (e.layer === clueGroup) userWantsClueRewind = true;
+});
+map.on("overlayremove", (e) => {
+  if (syncingOverlayLocks) return;
+  if (e.layer === groundTruthGroup) userWantsGroundTruth = false;
+  if (e.layer === clueGroup) userWantsClueRewind = false;
+});
 
 const selectEl = document.getElementById("caseSelect");
 
@@ -323,11 +513,120 @@ function esc(s) {
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
+function cleanName(name) {
+  return String(name == null ? "" : name).replace(/\s*\(UNFOUND\)\s*/gi, "").trim();
+}
 function fmtCoord(lat, lon) {
   return `${Math.abs(lat).toFixed(4)}&deg;${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(4)}&deg;${lon >= 0 ? "E" : "W"}`;
 }
 function stopAnim() {
   if (animTimer) { clearInterval(animTimer); animTimer = null; }
+}
+function setDrawMode(enabled) {
+  drawMode = Boolean(enabled);
+  const mapEl = document.getElementById("map");
+  if (mapEl) mapEl.classList.toggle("drawing-survey", drawMode);
+  map.dragging[drawMode ? "disable" : "enable"]();
+  const btn = document.getElementById("drawSurveyBtn");
+  if (btn) btn.textContent = drawMode ? "Click & Drag on Map (Esc to cancel)..." : "Draw Survey Box";
+}
+
+function _setLayerCheckboxLock(spanId, subId, available, wantChecked, layerGroup, unavailableNote) {
+  syncingOverlayLocks = true;
+  try {
+    if (available) {
+      if (wantChecked && !map.hasLayer(layerGroup)) map.addLayer(layerGroup);
+      if (!wantChecked && map.hasLayer(layerGroup)) map.removeLayer(layerGroup);
+    } else {
+      if (map.hasLayer(layerGroup)) map.removeLayer(layerGroup);
+    }
+    const spanEl = document.getElementById(spanId);
+    const subEl = document.getElementById(subId);
+    if (subEl) subEl.textContent = available ? "" : ` (${unavailableNote})`;
+    if (spanEl) {
+      const lbl = spanEl.closest("label");
+      if (lbl) {
+        lbl.classList.toggle("layer-disabled", !available);
+        const inp = lbl.querySelector("input[type='checkbox']");
+        if (inp) {
+          inp.disabled = !available;
+          inp.checked = available && map.hasLayer(layerGroup);
+        }
+      }
+    }
+  } finally {
+    syncingOverlayLocks = false;
+  }
+}
+
+function syncOverlayAvailability(c, isBasin) {
+  const hasGT = isBasin ? true : Boolean(c && c.ground_truth);
+  const hasClue = isBasin ? false : Boolean(c && c.downstream_evidence);
+  _setLayerCheckboxLock("lblFoundWreck", "subFoundWreck", hasGT, userWantsGroundTruth, groundTruthGroup, "unfound");
+  _setLayerCheckboxLock("lblClueRewind", "subClueRewind", hasClue, userWantsClueRewind, clueGroup, isBasin ? "per-case" : "no clue");
+}
+
+function updateOnMapLegend(c, isBasin) {
+  const body = document.getElementById("mapLegendBody");
+  if (!body) return;
+  if (isBasin) {
+    body.innerHTML = `
+      <div class="leg-sec-title">Basin Overview (22 Shipwreck Cases)</div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <div class="leg-row">${SVGS.c95Miss}<span>Unfound Wreck 95% Zone (12)</span></div>
+        <div class="leg-row">${SVGS.peak}<span>Unfound Predicted MAP Peak</span></div>
+        <div class="leg-row">${SVGS.c95}<span>Benchmark 95% Zone (10)</span></div>
+        <div class="leg-row">${SVGS.foundWreck}<span>Actual Found Wreck Site (10)</span></div>
+      </div>
+    `;
+    return;
+  }
+  const hasGT = Boolean(c && c.ground_truth);
+  const hasClue = Boolean(c && c.downstream_evidence);
+  const hasStormTrack = Boolean(c && c.timeline && c.timeline.storm_frames && c.timeline.storm_frames.length >= 2);
+  const hasUserSurv = userSurveyBoxes.length > 0;
+  body.innerHTML = `
+    <div class="leg-sec-title">Search Probability Zones</div>
+    <div class="leg-grid">
+      <div class="leg-row">${SVGS.c50}<span>50% Core HPD</span></div>
+      <div class="leg-row">${SVGS.c80}<span>80% HPD Zone</span></div>
+      <div class="leg-row">${SVGS.c95}<span>95% HPD Zone</span></div>
+      <div class="leg-row">${SVGS.lkpOval}<span>LKP 1&sigma; Prior Oval</span></div>
+      <div class="leg-row">${SVGS.naiveCircle}<span>Naive Search Circle</span></div>
+      <div class="leg-row">${SVGS.negSurvey}<span>Negative Survey Box</span></div>
+    </div>
+    <div class="leg-sec-title">Key Positions</div>
+    <div class="leg-grid">
+      <div class="leg-row">${SVGS.peak}<span>Predicted MAP Peak</span></div>
+      <div class="leg-row ${hasGT ? "" : "dimmed"}">${SVGS.foundWreck}<span>${hasGT ? "Actual Found Wreck" : "Found Site (Unfound)"}</span></div>
+      <div class="leg-row">${SVGS.lkp}<span>Archival LKP</span></div>
+      <div class="leg-row">${hasUserSurv ? SVGS.postPeak : SVGS.altHyp}<span>${hasUserSurv ? "Post-Survey Peak" : "Alt. Hypothesis"}</span></div>
+    </div>
+    <div class="leg-sec-title">Drift, Storms &amp; Site Scatter</div>
+    <div class="leg-grid">
+      <div class="leg-row">${SVGS.grounded}<span>Grounded Drift/Hull</span></div>
+      <div class="leg-row">${SVGS.foundered}<span>Foundered Drift/Hull</span></div>
+      <div class="leg-row ${hasClue ? "" : "dimmed"}">${SVGS.clueRewind}<span>${hasClue ? "Clue Surface Rewind" : "Clue Rewind (None)"}</span></div>
+      <div class="leg-row">${hasStormTrack ? SVGS.storm : SVGS.galeWind}<span>${hasStormTrack ? "Storm Eye &amp; Radii" : "Gale Wind Vector"}</span></div>
+      <div class="leg-row">${SVGS.debrisOnly}<span>Storm Debris Scatter</span></div>
+      <div class="leg-row">${SVGS.expBox}<span>Historical Survey Box</span></div>
+    </div>
+  `;
+}
+
+function drawFoundWreckMarker(lat, lon, popupHtml, peakLat, peakLon) {
+  if (peakLat != null && peakLon != null) {
+    L.polyline([[peakLat, peakLon], [lat, lon]], {
+      color: "#4ade80", weight: 1.7, dashArray: "4 4", opacity: 0.82
+    }).addTo(groundTruthGroup);
+  }
+  // Distinct two-ring emerald bullseye target so it never visually collides with small grounded particles
+  L.circleMarker([lat, lon], {
+    radius: 8.5, color: "#052e16", weight: 2.2, fillColor: "#4ade80", fillOpacity: 0.98
+  }).bindPopup(popupHtml).addTo(groundTruthGroup);
+  L.circleMarker([lat, lon], {
+    radius: 3.3, color: "#ffffff", weight: 1.3, fillColor: "#064e3b", fillOpacity: 1.0, interactive: false
+  }).addTo(groundTruthGroup);
 }
 
 function populateSelect() {
@@ -341,7 +640,7 @@ function populateSelect() {
     const c = CASES[k];
     const opt = document.createElement("option");
     opt.value = k;
-    opt.textContent = `${c.is_missing_target ? "[UNFOUND] " : "[BENCH] "}${c.name.replace(" (UNFOUND)", "")} (${c.year})`;
+    opt.textContent = `${c.is_missing_target ? "[UNFOUND] " : "[BENCH] "}${cleanName(c.name)} (${c.year})`;
     selectEl.appendChild(opt);
   });
   if (keys.length > 0 && !keys.includes(activeKey)) activeKey = keys[0];
@@ -349,16 +648,20 @@ function populateSelect() {
 }
 
 function clearMapGroups() {
-  [contourGroup, anchorGroup, surveyGroup, stormGroup, replayGroup, particleGroup, postGroup, naiveGroup].forEach((g) => g.clearLayers());
+  [contourGroup, anchorGroup, groundTruthGroup, surveyGroup, stormGroup, replayGroup, clueGroup, particleGroup, postGroup, naiveGroup].forEach((g) => g.clearLayers());
   updatedPeakMarker = null;
 }
 
 function renderBasinOverview() {
   stopAnim();
+  setDrawMode(false);
   clearMapGroups();
+  syncOverlayAvailability(null, true);
+  updateOnMapLegend(null, true);
   const pts = [];
   ALL_KEYS.forEach((k) => {
     const c = CASES[k];
+    const dispName = cleanName(c.name);
     pts.push([c.map_centroid.lat, c.map_centroid.lon]);
     if (c.contours["95"]) {
       L.geoJSON(c.contours["95"].geometry, {
@@ -372,12 +675,12 @@ function renderBasinOverview() {
     }
     const m = L.circleMarker([c.map_centroid.lat, c.map_centroid.lon], {
       radius: c.is_missing_target ? 7.5 : 6.5,
-      color: c.is_missing_target ? "#c2410c" : "#0f766e",
+      color: c.is_missing_target ? "#dc2626" : "#0f766e",
       weight: 2.2,
-      fillColor: c.is_missing_target ? "#fde047" : "#6ee7b7",
+      fillColor: c.is_missing_target ? "#fde047" : "#99f6e4",
       fillOpacity: 0.96
     }).bindPopup(
-      `<b>${esc(c.name)} (${c.year})</b><br>` +
+      `<b>${esc(dispName)} (${c.year})</b><br>` +
       `Type: <b>${c.is_missing_target ? "Unfound Search Target" : "Withheld Benchmark"}</b><br>` +
       `MAP Peak: ${fmtCoord(c.map_centroid.lat, c.map_centroid.lon)}<br>` +
       `95% Zone: ${c.metrics.area_95_km2} km&sup2; (SAR ${c.metrics.sar_pct}%)` +
@@ -390,6 +693,16 @@ function renderBasinOverview() {
       populateSelect();
       renderActiveCase(true);
     });
+    if (c.ground_truth) {
+      pts.push([c.ground_truth.lat, c.ground_truth.lon]);
+      drawFoundWreckMarker(
+        c.ground_truth.lat,
+        c.ground_truth.lon,
+        `<b>Actual Found Wreck: ${esc(dispName)} (${c.year})</b><br>${fmtCoord(c.ground_truth.lat, c.ground_truth.lon)}<br>MAP Peak Error: <b>${c.ground_truth.centroid_error_km} km</b>`,
+        c.map_centroid.lat,
+        c.map_centroid.lon
+      );
+    }
   });
   currentBounds = L.latLngBounds(pts).pad(0.18);
   map.fitBounds(currentBounds);
@@ -403,7 +716,7 @@ function renderBasinOverview() {
   const blindLabel = esc(META.blind_holdout_containment || "13 / 13 (100%)");
   const blindErrLabel = esc(META.blind_holdout_err_label || "1.83 km");
   document.getElementById("sbContent").innerHTML = `
-    <p class="desc">Showing all <b>${missingCount} unfound shipwrecks</b> (gold/orange contours) and <b>${benchKeys.length} withheld historical benchmarks</b> (emerald/teal contours) across the Caribbean, Gulf of Mexico, and Western Atlantic.</p>
+    <p class="desc">Showing all <b>${missingCount} unfound shipwrecks</b> (orange 95% contours &amp; gold peaks) and <b>${benchKeys.length} withheld historical benchmarks</b> (teal 95% contours &amp; emerald bullseye found sites) across the Caribbean, Gulf of Mexico, and Western Atlantic.</p>
     <div class="grid">
       <div class="card"><div class="k">Benchmark 95% Containment</div><div class="v">${benchIn95} / ${benchKeys.length} (${benchPct}%)</div></div>
       <div class="card"><div class="k">Mean Area Reduction</div><div class="v">${meanSar}%</div></div>
@@ -414,18 +727,42 @@ function renderBasinOverview() {
   `;
 }
 
+function renderSynopticGaleVector(c, tl) {
+  const u = Number(tl.wind_u10 || 0);
+  const v = Number(tl.wind_v10 || 0);
+  const spd = Math.hypot(u, v);
+  if (spd < 0.2) return;
+  const kt = (spd * 1.94384).toFixed(0);
+  // Compass direction wind pushes TOWARD (degrees clockwise from North)
+  const dirToDeg = (Math.atan2(u, v) * 180.0 / Math.PI + 360.0) % 360.0;
+  const anchorLat = c.lkp.lat;
+  const anchorLon = c.lkp.lon;
+  const iconHtml = `
+    <div style="display:flex;align-items:center;gap:4px;background:rgba(12,23,36,0.88);border:1px solid #38bdf8;border-radius:12px;padding:2px 7px;color:#e0f2fe;font-size:10.5px;font-weight:600;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.4);">
+      <svg width="14" height="14" viewBox="0 0 20 20" style="transform:rotate(${dirToDeg.toFixed(1)}deg);flex:0 0 14px;">
+        <line x1="10" y1="17" x2="10" y2="4" stroke="#38bdf8" stroke-width="2.3"/>
+        <polyline points="5.5,8.5 10,3.2 14.5,8.5" fill="none" stroke="#38bdf8" stroke-width="2.3"/>
+      </svg>
+      <span>Wind ${spd.toFixed(1)} m/s (${kt} kt)</span>
+    </div>`;
+  L.marker([anchorLat, anchorLon], {
+    icon: L.divIcon({ className: "wind-badge-icon", html: iconHtml, iconSize: [132, 24], iconAnchor: [66, -12] })
+  }).bindPopup(`<b>Synoptic Gale / Frontal Wind</b><br>Speed: <b>${spd.toFixed(1)} m/s (${kt} kt)</b><br>Vector (u<sub>10</sub>, v<sub>10</sub>): (${u.toFixed(1)}, ${v.toFixed(1)}) m/s`).addTo(stormGroup);
+}
+
 function renderStormAndReplayAtFrac(c, frac) {
   stormGroup.clearLayers();
   replayGroup.clearLayers();
+  clueGroup.clearLayers();
   const tl = c.timeline || {};
   const maxH = tl.forward_hours || 10.0;
   const curH = frac * maxH;
 
-  // 1. Storm track & moving hurricane eye / wind rings
+  // 1. Storm track & moving hurricane eye / wind rings (or synoptic gale wind badge when non-cyclone)
   const frames = tl.storm_frames || [];
   if (frames.length >= 2) {
     const trackLatLngs = frames.map((f) => [f.lat, f.lon]);
-    L.polyline(trackLatLngs, { color: "#f43f5e", weight: 2.0, dashArray: "5 5", opacity: 0.75 })
+    L.polyline(trackLatLngs, { color: "#f43f5e", weight: 2.2, dashArray: "5 5", opacity: 0.80 })
       .bindPopup(`<b>Storm Track</b><br>${esc(tl.storm_name)}`).addTo(stormGroup);
 
     const idxFloat = frac * (frames.length - 1);
@@ -440,12 +777,14 @@ function renderStormAndReplayAtFrac(c, frac) {
 
     // Outer gale wind field (~3.5 x R_max) and eyewall (R_max)
     L.circle([sLat, sLon], {
-      radius: rmaxM * 3.5, color: "#fb7185", weight: 1.0, dashArray: "3 5", fillColor: "#f43f5e", fillOpacity: 0.05
+      radius: rmaxM * 3.5, color: "#fb7185", weight: 1.1, dashArray: "3 5", fillColor: "#f43f5e", fillOpacity: 0.05
     }).addTo(stormGroup);
     L.circle([sLat, sLon], {
       radius: rmaxM, color: "#e11d48", weight: 2.0, fillColor: "#e11d48", fillOpacity: 0.14
     }).bindPopup(`<b>Storm Eye (+${curH.toFixed(1)} h)</b><br>${esc(tl.storm_name)}<br>Peak Wind: ${vmax} m/s<br>R<sub>max</sub>: ${(rmaxM/1000).toFixed(0)} km`).addTo(stormGroup);
-    L.circleMarker([sLat, sLon], { radius: 5, color: "#fff", weight: 1.5, fillColor: "#e11d48", fillOpacity: 1.0 }).addTo(stormGroup);
+    L.circleMarker([sLat, sLon], { radius: 5.2, color: "#fff", weight: 1.6, fillColor: "#e11d48", fillOpacity: 1.0 }).addTo(stormGroup);
+  } else {
+    renderSynopticGaleVector(c, tl);
   }
 
   // 2. Forward trajectories up to curH
@@ -454,22 +793,36 @@ function renderStormAndReplayAtFrac(c, frac) {
     if (sub.length === 0 && tr.pts.length > 0) sub.push(tr.pts[0]);
     if (sub.length >= 2) {
       const col = tr.state === "grounded_on_reef" ? "#22c55e" : (tr.state === "foundered" ? "#38bdf8" : "#facc15");
-      L.polyline(sub.map((p) => [p[1], p[2]]), { color: col, weight: 1.4, opacity: 0.52 }).addTo(replayGroup);
+      L.polyline(sub.map((p) => [p[1], p[2]]), { color: col, weight: 1.45, opacity: 0.54 }).addTo(replayGroup);
       const head = sub[sub.length - 1];
-      L.circleMarker([head[1], head[2]], { radius: 2.8, color: col, fillColor: col, fillOpacity: 0.85, weight: 0.5 }).addTo(replayGroup);
+      L.circleMarker([head[1], head[2]], { radius: 2.8, color: col, fillColor: col, fillOpacity: 0.88, weight: 0.5 }).addTo(replayGroup);
     }
   });
 
-  // 3. Reverse clue trajectories rewinding proportionally with frac
-  const bMaxH = (tl.backward_hours || 0) * 1.3;
-  if (bMaxH > 0) {
-    const bCurH = frac * bMaxH;
-    (tl.backward_trajectories || []).forEach((bpts) => {
-      const sub = bpts.filter((pt) => pt[0] <= bCurH + 0.05);
-      if (sub.length >= 2) {
-        L.polyline(sub.map((p) => [p[1], p[2]]), { color: "#c084fc", weight: 1.3, opacity: 0.5, dashArray: "3 3" }).addTo(replayGroup);
-      }
-    });
+  // 3. Downstream Clue Pin + Surface Rewind Trajectories (capped cleanly at 1.0x backward_hours)
+  if (c.downstream_evidence) {
+    const ev = c.downstream_evidence;
+    L.circleMarker([ev.lat, ev.lon], { radius: 7, color: "#a855f7", weight: 2.4, fillColor: "#f3e8ff", fillOpacity: 0.96 })
+      .bindPopup(`<b>Downstream Floating / Survivor Clue (+${ev.hours_after_sink} h)</b><br>${esc(ev.description)}<br>Sighting Coords: ${fmtCoord(ev.lat, ev.lon)}`).addTo(clueGroup);
+
+    const bMaxH = tl.backward_hours || 0;
+    if (bMaxH > 0) {
+      const bCurH = frac * bMaxH;
+      (tl.backward_trajectories || []).forEach((bpts) => {
+        const sub = bpts.filter((pt) => pt[0] <= bCurH + 0.05);
+        if (sub.length >= 2) {
+          L.polyline(sub.map((p) => [p[1], p[2]]), {
+            color: "#c084fc", weight: 1.4, opacity: 0.56, dashArray: "5 4"
+          }).bindPopup(
+            `<b>Downstream Clue Surface Rewind (&minus;${Math.min(bCurH, bMaxH).toFixed(1)} h)</b><br>Rewinds floating debris / survivor sighting backward against winds &amp; surface currents.`
+          ).addTo(clueGroup);
+          const tip = sub[sub.length - 1];
+          L.circleMarker([tip[1], tip[2]], {
+            radius: 2.4, color: "#e9d5ff", fillColor: "#a855f7", fillOpacity: 0.9, weight: 0.8
+          }).addTo(clueGroup);
+        }
+      });
+    }
   }
 
   const lblEl = document.getElementById("timeLbl");
@@ -480,16 +833,18 @@ function recomputeUserNegativeSurveys(c) {
   if (updatedPeakMarker) { anchorGroup.removeLayer(updatedPeakMarker); updatedPeakMarker = null; }
   const pg = c.posterior_grid;
   const outEl = document.getElementById("simSurveyOut");
+  updateOnMapLegend(c, false);
   if (!pg || userSurveyBoxes.length === 0) {
     if (outEl) outEl.textContent = "No custom negative-survey box drawn.";
     return;
   }
-  let bestVal = -1.0;
+  let bestArealDensity = -1.0;
   let bestLat = c.map_centroid.lat;
   let bestLon = c.map_centroid.lon;
   let massRemoved = 0.0;
   for (let r = 0; r < pg.lats.length; r++) {
     const la = pg.lats[r];
+    const cosLat = Math.max(0.08, Math.cos(la * Math.PI / 180.0));
     for (let col = 0; col < pg.lons.length; col++) {
       const lo = pg.lons[col];
       let w = pg.weights[r][col];
@@ -501,11 +856,12 @@ function recomputeUserNegativeSurveys(c) {
       });
       massRemoved += w * (1.0 - mult);
       const postW = w * mult;
-      if (postW > bestVal) { bestVal = postW; bestLat = la; bestLon = lo; }
+      const arealVal = postW / cosLat;
+      if (arealVal > bestArealDensity) { bestArealDensity = arealVal; bestLat = la; bestLon = lo; }
     }
   }
   updatedPeakMarker = L.circleMarker([bestLat, bestLon], {
-    radius: 8.5, color: "#06b6d4", weight: 2.5, fillColor: "#22d3ee", fillOpacity: 0.95
+    radius: 8.5, color: "#0891b2", weight: 2.5, fillColor: "#22d3ee", fillOpacity: 0.96
   }).bindPopup(`<b>Post-Survey Updated MAP Peak</b><br>${fmtCoord(bestLat, bestLon)}`).addTo(anchorGroup);
   if (outEl) {
     outEl.innerHTML = `Updated Peak: <b>${fmtCoord(bestLat, bestLon)}</b> (discounted ${(massRemoved * 100).toFixed(1)}% prior mass)`;
@@ -514,15 +870,20 @@ function recomputeUserNegativeSurveys(c) {
 
 function renderSidebar(c) {
   const sb = document.getElementById("sbContent");
+  const dispName = cleanName(c.name);
   if (activeTab === "search") {
     const postSum = c.post_depositional ? c.post_depositional.summary : null;
     const gtHtml = c.ground_truth ? `
       <h2>Withheld Ground-Truth Score</h2>
       <table class="kv">
-        <tr><td>Actual Wreck Site</td><td>${fmtCoord(c.ground_truth.lat, c.ground_truth.lon)}</td></tr>
+        <tr><td>Actual Found Site</td><td>${fmtCoord(c.ground_truth.lat, c.ground_truth.lon)}</td></tr>
         <tr><td>Peak Distance Error</td><td><b>${c.ground_truth.centroid_error_km} km</b> (${c.ground_truth.centroid_error_nmi} nmi)</td></tr>
         <tr><td>Inside HPD Contours</td><td>50%: ${c.ground_truth.in_50 ? "Yes" : "No"} | 80%: ${c.ground_truth.in_80 ? "Yes" : "No"} | 95%: ${c.ground_truth.in_95 ? "Yes" : "No"}</td></tr>
       </table>` : "";
+
+    const stormLabel = (c.metrics.storm_source && c.metrics.storm_source !== "none")
+      ? c.metrics.storm_source
+      : `synoptic_gale (${Math.hypot(c.timeline.wind_u10 || 0, c.timeline.wind_v10 || 0).toFixed(1)} m/s)`;
 
     sb.innerHTML = `
       <div>
@@ -546,7 +907,7 @@ function renderSidebar(c) {
           <button id="playBtn" class="btn-accent" style="min-width:58px;">Play</button>
           <input id="timeSlider" type="range" min="0" max="100" value="${Math.round(animFrac * 100)}" />
         </div>
-        <div style="font-size:11px;color:#8aa8c5;margin-top:4px;">Storm: ${esc(c.metrics.storm_source)}</div>
+        <div style="font-size:11px;color:#8aa8c5;margin-top:4px;">Forcing: ${esc(stormLabel)}</div>
       </div>
 
       <h2>Priority Search Coordinates</h2>
@@ -574,7 +935,7 @@ function renderSidebar(c) {
           <span id="pdetVal" style="font-size:11.5px;width:34px;">85%</span>
         </div>
         <div style="display:flex;gap:6px;margin-top:6px;">
-          <button id="drawSurveyBtn">${drawMode ? "Click & Drag on Map..." : "Draw Survey Box"}</button>
+          <button id="drawSurveyBtn">${drawMode ? "Click & Drag on Map (Esc to cancel)..." : "Draw Survey Box"}</button>
           <button id="clearSurveyBtn" class="btn-warn">Clear</button>
         </div>
         <div id="simSurveyOut" style="font-size:11.3px;color:#7dd3fc;margin-top:6px;"></div>
@@ -583,18 +944,6 @@ function renderSidebar(c) {
       <div class="panel-box">
         <b style="font-size:12px;color:#8ad8ff;">Overlay Custom GeoJSON Output</b>
         <div style="margin-top:5px;"><input id="gjFileInput" type="file" accept=".geojson,.json" style="width:100%;font-size:11.5px;" /></div>
-      </div>
-
-      <h2>Legend</h2>
-      <div class="legend">
-        <div class="leg-item"><span class="swatch" style="background:#ef4444;"></span>50% Core</div>
-        <div class="leg-item"><span class="swatch" style="background:#f59e0b;"></span>80% HPD</div>
-        <div class="leg-item"><span class="swatch" style="background:#14b8a6;"></span>95% HPD</div>
-        <div class="leg-item"><span class="dot" style="background:#fde047;border:2px solid #dc2626;"></span>MAP Peak</div>
-        <div class="leg-item"><span class="dot" style="background:#e11d48;"></span>Storm Eye</div>
-        <div class="leg-item"><span class="dot" style="background:#22c55e;"></span>Grounded</div>
-        <div class="leg-item"><span class="dot" style="background:#38bdf8;"></span>Foundered</div>
-        <div class="leg-item"><span class="dot" style="background:#c084fc;"></span>Clue Rewind</div>
       </div>
     `;
 
@@ -634,15 +983,49 @@ function renderSidebar(c) {
         if (c.contours[lvl]) {
           feats.push({
             type: "Feature",
-            properties: { case_key: c.case_key, name: c.name, hpd_level_pct: Number(lvl), area_km2: c.contours[lvl].area_km2 },
+            properties: { case_key: c.case_key, name: dispName, feature_type: `hpd_${lvl}_contour`, hpd_level_pct: Number(lvl), area_km2: c.contours[lvl].area_km2 },
             geometry: c.contours[lvl].geometry
           });
         }
       });
       feats.push({
         type: "Feature",
-        properties: { case_key: c.case_key, feature_type: "predicted_map_peak", predicted_depth_m: c.map_centroid.predicted_depth_m },
+        properties: { case_key: c.case_key, name: dispName, feature_type: "predicted_map_peak", predicted_depth_m: c.map_centroid.predicted_depth_m },
         geometry: { type: "Point", coordinates: [c.map_centroid.lon, c.map_centroid.lat] }
+      });
+      feats.push({
+        type: "Feature",
+        properties: { case_key: c.case_key, name: dispName, feature_type: "archival_lkp", credibility_tier: c.lkp.credibility_tier },
+        geometry: { type: "Point", coordinates: [c.lkp.lon, c.lkp.lat] }
+      });
+      if (c.ground_truth) {
+        feats.push({
+          type: "Feature",
+          properties: { case_key: c.case_key, name: dispName, feature_type: "actual_found_wreck_site", centroid_error_km: c.ground_truth.centroid_error_km },
+          geometry: { type: "Point", coordinates: [c.ground_truth.lon, c.ground_truth.lat] }
+        });
+      }
+      if (c.downstream_evidence) {
+        feats.push({
+          type: "Feature",
+          properties: { case_key: c.case_key, feature_type: "downstream_clue", hours_after_sink: c.downstream_evidence.hours_after_sink, description: c.downstream_evidence.description },
+          geometry: { type: "Point", coordinates: [c.downstream_evidence.lon, c.downstream_evidence.lat] }
+        });
+      }
+      (c.negative_surveys || []).forEach((ns) => {
+        feats.push({
+          type: "Feature",
+          properties: { case_key: c.case_key, feature_type: "prior_negative_survey", survey_name: ns.survey_name, detection_probability: ns.detection_probability },
+          geometry: ns.geometry
+        });
+      });
+      userSurveyBoxes.forEach((ub, idx) => {
+        const [lo0, la0, lo1, la1] = ub.bbox;
+        feats.push({
+          type: "Feature",
+          properties: { case_key: c.case_key, feature_type: "simulated_negative_survey", box_index: idx + 1, detection_probability: ub.pdet },
+          geometry: { type: "Polygon", coordinates: [[[lo0, la0], [lo1, la0], [lo1, la1], [lo0, la1], [lo0, la0]]] }
+        });
       });
       const blob = new Blob([JSON.stringify({ type: "FeatureCollection", features: feats }, null, 2)], { type: "application/geo+json" });
       const objUrl = URL.createObjectURL(blob);
@@ -655,14 +1038,11 @@ function renderSidebar(c) {
     const pSlider = document.getElementById("pdetSlider");
     pSlider.oninput = () => { document.getElementById("pdetVal").textContent = `${pSlider.value}%`; };
     document.getElementById("drawSurveyBtn").onclick = () => {
-      drawMode = !drawMode;
-      map.dragging[drawMode ? "disable" : "enable"]();
-      document.getElementById("drawSurveyBtn").textContent = drawMode ? "Click & Drag on Map..." : "Draw Survey Box";
+      setDrawMode(!drawMode);
     };
     document.getElementById("clearSurveyBtn").onclick = () => {
       userSurveyBoxes = [];
-      drawMode = false;
-      map.dragging.enable();
+      setDrawMode(false);
       renderActiveCase(false);
     };
     document.getElementById("gjFileInput").onchange = (ev) => {
@@ -748,13 +1128,15 @@ function renderActiveCase(fitMap) {
   stopAnim();
   const c = CASES[activeKey];
   if (!c) return;
+  const dispName = cleanName(c.name);
   clearMapGroups();
+  syncOverlayAvailability(c, false);
 
   const boundsPts = [[c.lkp.lat, c.lkp.lon], [c.map_centroid.lat, c.map_centroid.lon]];
 
   // Naive search circle
   L.circle([c.lkp.lat, c.lkp.lon], {
-    radius: c.lkp.naive_radius_m, color: "#6b7c93", weight: 1.4, dashArray: "6 6", fillOpacity: 0.03
+    radius: c.lkp.naive_radius_m, color: "#94a3b8", weight: 1.5, dashArray: "6 6", fillOpacity: 0.03
   }).bindPopup(`<b>Naive Circular Search Radius</b><br>${c.metrics.naive_area_km2} km&sup2;`).addTo(naiveGroup);
 
   // Anisotropic LKP 1-sigma ellipse
@@ -781,7 +1163,7 @@ function renderActiveCase(fitMap) {
     const entry = c.contours[lvl];
     if (!entry) return;
     const layer = L.geoJSON(entry.geometry, { style: styles[lvl] }).bindPopup(
-      `<b>${lvl}% HPD Search Zone</b><br>Area: <b>${entry.area_km2} km&sup2;</b>`
+      `<b>${lvl}% HPD Search Zone</b><br>Case: ${esc(dispName)}<br>Area: <b>${entry.area_km2} km&sup2;</b>`
     ).addTo(contourGroup);
     const b = layer.getBounds();
     if (b.isValid()) boundsPts.push([b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()]);
@@ -815,7 +1197,7 @@ function renderActiveCase(fitMap) {
     L.circleMarker([p.lat, p.lon], { radius: 2.3, color: col, fillColor: col, fillOpacity: 0.55, weight: 0.4 }).addTo(particleGroup);
   });
 
-  // Anchors: LKP, alternative hypotheses, downstream clue, MAP peak, ground truth
+  // Anchors: LKP, alternative hypotheses, MAP peak
   L.circleMarker([c.lkp.lat, c.lkp.lon], { radius: 7, color: "#0284c7", weight: 2.4, fillColor: "#e0f2fe", fillOpacity: 0.95 })
     .bindPopup(`<b>Archival LKP</b><br>${fmtCoord(c.lkp.lat, c.lkp.lon)}`).addTo(anchorGroup);
 
@@ -827,20 +1209,23 @@ function renderActiveCase(fitMap) {
   });
 
   if (c.downstream_evidence) {
-    const ev = c.downstream_evidence;
-    boundsPts.push([ev.lat, ev.lon]);
-    L.circleMarker([ev.lat, ev.lon], { radius: 7, color: "#a855f7", weight: 2.4, fillColor: "#f3e8ff", fillOpacity: 0.95 })
-      .bindPopup(`<b>Downstream Clue (+${ev.hours_after_sink} h)</b><br>${esc(ev.description)}`).addTo(anchorGroup);
+    boundsPts.push([c.downstream_evidence.lat, c.downstream_evidence.lon]);
   }
 
   L.circleMarker([c.map_centroid.lat, c.map_centroid.lon], { radius: 8.5, color: "#dc2626", weight: 2.5, fillColor: "#fde047", fillOpacity: 1.0 })
     .bindPopup(`<b>Predicted MAP Resting Place</b><br>${fmtCoord(c.map_centroid.lat, c.map_centroid.lon)}`).addTo(anchorGroup);
 
+  // Dedicated Ground-Truth Layer (enabled on Benchmarks, disabled & grayed out on Unfound targets)
   if (c.ground_truth) {
     const gt = c.ground_truth;
     boundsPts.push([gt.lat, gt.lon]);
-    L.circleMarker([gt.lat, gt.lon], { radius: 8, color: "#15803d", weight: 2.5, fillColor: "#4ade80", fillOpacity: 1.0 })
-      .bindPopup(`<b>Actual Seafloor Wreck Site</b><br>${fmtCoord(gt.lat, gt.lon)}<br>Error: ${gt.centroid_error_km} km`).addTo(anchorGroup);
+    drawFoundWreckMarker(
+      gt.lat,
+      gt.lon,
+      `<b>Actual Seafloor Wreck Site (${esc(dispName)})</b><br>${fmtCoord(gt.lat, gt.lon)}<br>Peak Error: <b>${gt.centroid_error_km} km</b> (${gt.centroid_error_nmi} nmi)`,
+      c.map_centroid.lat,
+      c.map_centroid.lon
+    );
   }
 
   if (c.post_depositional && c.post_depositional.geojson) {
@@ -851,6 +1236,7 @@ function renderActiveCase(fitMap) {
   }
 
   renderStormAndReplayAtFrac(c, animFrac);
+  updateOnMapLegend(c, false);
   renderSidebar(c);
 
   if (fitMap) {
@@ -859,7 +1245,24 @@ function renderActiveCase(fitMap) {
   }
 }
 
-// Mouse handlers for drawing interactive negative-survey rectangle
+// Robust mouse & keyboard handlers for drawing interactive negative-survey rectangles
+function finishSurveyDrag(endLatLng) {
+  if (!drawMode || !drawStartLatLng) return;
+  const startLL = drawStartLatLng;
+  drawStartLatLng = null;
+  setDrawMode(false);
+  if (tempRect) { map.removeLayer(tempRect); tempRect = null; }
+  if (endLatLng) {
+    const b = L.latLngBounds(startLL, endLatLng);
+    if (Math.abs(b.getEast() - b.getWest()) > 0.005 && Math.abs(b.getNorth() - b.getSouth()) > 0.005) {
+      const pEl = document.getElementById("pdetSlider");
+      const pdet = pEl ? Number(pEl.value) / 100.0 : 0.85;
+      userSurveyBoxes.push({ bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], pdet: pdet });
+    }
+  }
+  renderActiveCase(false);
+}
+
 map.on("mousedown", (e) => {
   if (!drawMode) return;
   drawStartLatLng = e.latlng;
@@ -871,18 +1274,21 @@ map.on("mousemove", (e) => {
   tempRect.setBounds(L.latLngBounds(drawStartLatLng, e.latlng));
 });
 map.on("mouseup", (e) => {
-  if (!drawMode || !drawStartLatLng) return;
-  const b = L.latLngBounds(drawStartLatLng, e.latlng);
-  drawStartLatLng = null;
-  drawMode = false;
-  map.dragging.enable();
-  if (tempRect) { map.removeLayer(tempRect); tempRect = null; }
-  if (Math.abs(b.getEast() - b.getWest()) > 0.005 && Math.abs(b.getNorth() - b.getSouth()) > 0.005) {
-    const pEl = document.getElementById("pdetSlider");
-    const pdet = pEl ? Number(pEl.value) / 100.0 : 0.85;
-    userSurveyBoxes.push({ bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], pdet: pdet });
+  if (drawMode && drawStartLatLng) finishSurveyDrag(e.latlng);
+});
+window.addEventListener("mouseup", () => {
+  // Catch mouse release outside #map so map dragging never gets stranded in disabled state
+  if (drawMode && drawStartLatLng) {
+    const lastBounds = tempRect ? tempRect.getBounds() : null;
+    finishSurveyDrag(lastBounds ? lastBounds.getNorthEast() : null);
   }
-  renderActiveCase(false);
+});
+window.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && drawMode) {
+    drawStartLatLng = null;
+    if (tempRect) { map.removeLayer(tempRect); tempRect = null; }
+    setDrawMode(false);
+  }
 });
 
 document.querySelectorAll(".chip").forEach((chip) => {
@@ -904,7 +1310,14 @@ document.querySelectorAll(".tab").forEach((tb) => {
   tb.onclick = () => {
     activeTab = tb.dataset.tab;
     document.querySelectorAll(".tab").forEach((el) => el.classList.toggle("active", el === tb));
-    if (activeFilter !== "basin") renderSidebar(CASES[activeKey]);
+    if (activeFilter === "basin") {
+      activeFilter = "all";
+      document.querySelectorAll(".chip").forEach((el) => el.classList.toggle("active", el.dataset.filter === "all"));
+      populateSelect();
+      renderActiveCase(true);
+    } else {
+      renderSidebar(CASES[activeKey]);
+    }
   };
 });
 

@@ -46,11 +46,13 @@ environment:
   archival_storm:
     storm_name: February_1744_Gale
     year: 1744
-    eye_lat: 24.30
-    eye_lon: -81.45
+    eye_lat: 24.19
+    eye_lon: -81.26
     v_max_m_s: 30.0
     p_central_hpa: 976.0
     r_max_km: 48.0
+    u_trans_m_s: -2.4
+    v_trans_m_s: 1.5
 ground_truth:
   lat: 24.5467
   lon: -81.4050

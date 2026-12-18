@@ -231,7 +231,7 @@ class EnvironmentalConditions:
                 (self.enable_meander_ensemble and abs(meander_shift_km) > 0.25)
                 or (self.enable_paleoclimate and self.loss_year is not None and self.loss_year < 1890)
             ):
-                return sample_meander_realization(
+                u_g, v_g = sample_meander_realization(
                     base_grid=self.current_source,
                     lat=lat,
                     lon=lon,
@@ -241,12 +241,23 @@ class EnvironmentalConditions:
                     enable_paleoclimate=self.enable_paleoclimate,
                     fallback=(self.u_ocean_current_m_s, self.v_ocean_current_m_s),
                 )
-            return self.current_source.sample_velocity_bilinear(
-                lat=lat,
-                lon=lon,
-                month=self.month,
-                fallback=(self.u_ocean_current_m_s, self.v_ocean_current_m_s),
-            )
+            else:
+                u_g, v_g = self.current_source.sample_velocity_bilinear(
+                    lat=lat,
+                    lon=lon,
+                    month=self.month,
+                    fallback=(self.u_ocean_current_m_s, self.v_ocean_current_m_s),
+                )
+            # When coarse 0.25-deg (~28 km) monthly climatology blurs a narrow western boundary jet
+            # (e.g., Florida Current axis >= 0.70 m/s along a shelf margin), blend unresolved jet core
+            if not self.current_source.eddy_resolved:
+                d_spd = math.hypot(self.u_ocean_current_m_s, self.v_ocean_current_m_s)
+                g_spd = math.hypot(u_g, v_g)
+                dot = u_g * self.u_ocean_current_m_s + v_g * self.v_ocean_current_m_s
+                if d_spd >= 0.70 and g_spd < 0.65 * d_spd and dot >= 0.0:
+                    u_g = 0.35 * u_g + 0.65 * self.u_ocean_current_m_s
+                    v_g = 0.35 * v_g + 0.65 * self.v_ocean_current_m_s
+            return u_g, v_g
         return self.current_source(lat, lon)
 
     def sample_ocean_current_with_error(self, lat: float, lon: float) -> Tuple[float, float, float, float]:
