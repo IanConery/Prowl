@@ -26,7 +26,9 @@ from src.modules.extreme_event import (
 from src.modules.paleoclimate import adjust_paleo_bathymetry_depth
 from src.modules.roadstead_network import compute_tactical_seamanship_velocity
 from src.modules.stokes import compute_depth_averaged_stokes_drift
+from src.modules.storm_surge import compute_coastal_storm_surge_m
 from src.modules.tides import evaluate_tidal_state
+from src.modules.water_column import evaluate_post_storm_inertial_wake
 from src.modules.wind import perturb_wind_vector, step_ou_process, wind_speed_and_direction
 from src.profiles.presets import SPANISH_GALLEON_1620
 from src.profiles.vessel_class import VesselProfile
@@ -110,6 +112,9 @@ class EnvironmentalConditions:
     enable_paleoclimate: bool = True
     enable_meander_ensemble: bool = False
     subdaily_wind_series: Optional[Any] = None
+    stratification_grid: Optional[Any] = None
+    argo_subsurface_grid: Optional[Any] = None
+    enable_storm_surge: bool = True
 
     @property
     def current_includes_clim_ekman(self) -> bool:
@@ -178,6 +183,111 @@ class EnvironmentalConditions:
         )
         return self.tide_height_m + eta, ut, vt
 
+    def sample_pycnocline_depth(self, lat: float, lon: float, active_cyclone_wind_ms: float = 0.0) -> Optional[float]:
+        """Return WOA23 + hurricane-glider pycnocline/thermocline inversion depth (m) when available."""
+        if self.stratification_grid is None:
+            return None
+        pyc_m, _ = self.stratification_grid.sample_pycnocline_and_mld_m(
+            lat=lat,
+            lon=lon,
+            month=self.month,
+            active_cyclone_wind_ms=active_cyclone_wind_ms,
+        )
+        return float(pyc_m)
+
+    def sample_seawater_density(
+        self,
+        lat: float,
+        lon: float,
+        depth_m: float,
+        active_cyclone_wind_ms: float = 0.0,
+    ) -> float:
+        """Sample in-situ seawater density rho(z) in kg/m^3 from WOA23 + IOOS gliders when attached."""
+        if self.stratification_grid is None:
+            return 1025.0
+        return float(
+            self.stratification_grid.sample_density_kg_m3(
+                lat=lat,
+                lon=lon,
+                depth_m=depth_m,
+                month=self.month,
+                active_cyclone_wind_ms=active_cyclone_wind_ms,
+            )
+        )
+
+    def sample_storm_surge(
+        self,
+        lat: float,
+        lon: float,
+        water_depth_m: float,
+        u10_wind_m_s: float,
+        v10_wind_m_s: float,
+        wave_height_hs_m: float,
+        elapsed_hours: float = 0.0,
+    ) -> float:
+        """Sample coastal storm-surge & wave-setup height (m) calibrated against NOAA CO-OPS gauges."""
+        if not self.enable_storm_surge or water_depth_m <= 0.0 or water_depth_m > 55.0:
+            return 0.0
+        p_hpa = 1013.25
+        if self.active_cyclone is not None:
+            _, _, p_hpa = self.sample_cyclone_wind(lat, lon, elapsed_hours=elapsed_hours)
+        slope_deg: Optional[float] = None
+        if water_depth_m <= 22.0 and isinstance(self.bathymetry_source, BathymetricGrid):
+            grid = self.bathymetry_source
+            d_n = grid.sample_depth_bilinear(lat + 0.015, lon)
+            d_s = grid.sample_depth_bilinear(lat - 0.015, lon)
+            d_e = grid.sample_depth_bilinear(lat, lon + 0.015)
+            d_w = grid.sample_depth_bilinear(lat, lon - 0.015)
+            dz_dy = (d_n - d_s) / (0.03 * METERS_PER_DEGREE_LAT)
+            dz_dx = (d_e - d_w) / max(100.0, 0.03 * METERS_PER_DEGREE_LAT * math.cos(math.radians(lat)))
+            slope_deg = math.degrees(math.atan(math.hypot(dz_dx, dz_dy)))
+        return compute_coastal_storm_surge_m(
+            lat=lat,
+            lon=lon,
+            water_depth_m=water_depth_m,
+            u10_wind_m_s=u10_wind_m_s,
+            v10_wind_m_s=v10_wind_m_s,
+            pressure_hpa=p_hpa,
+            wave_height_hs_m=wave_height_hs_m,
+            seafloor_slope_deg=slope_deg,
+        )
+
+    def sample_post_storm_inertial_wake(
+        self,
+        lat: float,
+        lon: float,
+        elapsed_hours: float = 0.0,
+    ) -> Tuple[float, float]:
+        """Evaluate rotating post-hurricane mixed-layer inertial current wake after storm passage.
+
+        Skipped when ``current_includes_synoptic_ekman`` is True (e.g., wind-forced 0 m daily HYCOM),
+        which already embeds wind-driven near-inertial and Ekman mixed-layer currents.
+        """
+        if self.active_cyclone is None or elapsed_hours <= 3.0 or self.current_includes_synoptic_ekman:
+            return 0.0, 0.0
+        u_now, v_now, _ = self.sample_cyclone_wind(lat, lon, elapsed_hours=elapsed_hours)
+        w_now = math.hypot(u_now, v_now)
+        best_w = w_now
+        best_t = elapsed_hours
+        best_uv = (u_now, v_now)
+        for frac in (0.0, 0.25, 0.50, 0.75):
+            t_chk = frac * elapsed_hours
+            uc, vc, _ = self.sample_cyclone_wind(lat, lon, elapsed_hours=t_chk)
+            wc = math.hypot(uc, vc)
+            if wc > best_w:
+                best_w = wc
+                best_t = t_chk
+                best_uv = (uc, vc)
+        # Inertial wake rings once cyclone wind at site has subsided below 75% of its earlier passage peak
+        if best_w < 20.0 or w_now >= 0.75 * best_w or (elapsed_hours - best_t) <= 1.0:
+            return 0.0, 0.0
+        return evaluate_post_storm_inertial_wake(
+            lat=lat,
+            hours_since_storm_peak=elapsed_hours - best_t,
+            peak_wind_u_m_s=best_uv[0],
+            peak_wind_v_m_s=best_uv[1],
+        )
+
     def sample_deep_current_at_depth(
         self,
         lat: float,
@@ -186,13 +296,11 @@ class EnvironmentalConditions:
         u_surface_override: Optional[float] = None,
         v_surface_override: Optional[float] = None,
     ) -> Tuple[float, float]:
-        """Sample multi-depth (u, v) using HYCOM 3D current grid when available, else cosine taper.
-
-        When ``u_surface_override`` / ``v_surface_override`` are provided alongside a 3D grid,
-        smoothly blends the resolved surface mixed-layer current (0 m) into the 3D baroclinic
-        profile over the upper 30 m so no step discontinuity occurs at z = 0.
-        """
+        """Sample multi-depth (u, v) fusing HYCOM 3D, WOA23 pycnocline transition, and Argo 1,000 m floats."""
         z = max(0.0, float(depth_m))
+        pyc_m = self.sample_pycnocline_depth(lat, lon)
+        blend_z_m = max(30.0, min(95.0, pyc_m)) if pyc_m is not None else 30.0
+
         if self.current_3d_grid is not None:
             u_3d, v_3d = self.current_3d_grid.sample_velocity_at_depth(
                 lat=lat,
@@ -200,8 +308,22 @@ class EnvironmentalConditions:
                 depth_m=z,
                 fallback=(self.deep_current_u_m_s, self.deep_current_v_m_s),
             )
-            if u_surface_override is not None and v_surface_override is not None and z < 30.0:
-                w_surf = 0.5 * (1.0 + math.cos(math.pi * (z / 30.0)))
+            # Blend empirical Argo ~1,000 m parking-depth float velocities below the pycnocline
+            if (
+                self.argo_subsurface_grid is not None
+                and 350.0 <= z <= 2400.0
+                and not getattr(self.current_source, "eddy_resolved", False)
+            ):
+                argo_uv = self.argo_subsurface_grid.sample_velocity_1000m(lat, lon)
+                if argo_uv is not None:
+                    # Smooth bell peaking around 1,000 m parking depth (max weight 0.35)
+                    z_dist = abs(z - 1000.0) / 1000.0
+                    if z_dist < 1.0:
+                        w_argo = 0.35 * 0.5 * (1.0 + math.cos(math.pi * z_dist))
+                        u_3d = (1.0 - w_argo) * u_3d + w_argo * argo_uv[0]
+                        v_3d = (1.0 - w_argo) * v_3d + w_argo * argo_uv[1]
+            if u_surface_override is not None and v_surface_override is not None and z < blend_z_m:
+                w_surf = 0.5 * (1.0 + math.cos(math.pi * (z / blend_z_m)))
                 return (
                     w_surf * u_surface_override + (1.0 - w_surf) * u_3d,
                     w_surf * v_surface_override + (1.0 - w_surf) * v_3d,
@@ -214,8 +336,37 @@ class EnvironmentalConditions:
                 v_surface=v_surface_override,
                 u_deep=self.deep_current_u_m_s,
                 v_deep=self.deep_current_v_m_s,
+                deep_reference_depth_m=max(100.0, blend_z_m * 1.6),
             )
         return self.deep_current_u_m_s, self.deep_current_v_m_s
+
+    def sample_subsurface_column_average(
+        self,
+        lat: float,
+        lon: float,
+        water_depth_m: float,
+        u_surface: float,
+        v_surface: float,
+    ) -> Tuple[float, float]:
+        """Depth-average 3D baroclinic + Argo subsurface velocity across [0, water_depth_m]."""
+        d = max(0.0, float(water_depth_m))
+        if d <= 80.0 or (self.current_3d_grid is None and self.argo_subsurface_grid is None):
+            col_sc = 1.0 if d <= 100.0 else (100.0 + 0.35 * (d - 100.0)) / d
+            return u_surface * col_sc, v_surface * col_sc
+        acc_u = 0.0
+        acc_v = 0.0
+        slices = (0.10, 0.30, 0.50, 0.70, 0.90)
+        for frac in slices:
+            uz, vz = self.sample_deep_current_at_depth(
+                lat=lat,
+                lon=lon,
+                depth_m=frac * d,
+                u_surface_override=u_surface,
+                v_surface_override=v_surface,
+            )
+            acc_u += uz
+            acc_v += vz
+        return acc_u / len(slices), acc_v / len(slices)
 
     def sample_ocean_current(
         self,
@@ -779,9 +930,10 @@ class ForwardDriftSimulator:
             active_cyclone_wind_ms=cyc_wspd,
         )
         tide_h, u_tide, v_tide = env.sample_tides(lat, lon, elapsed_hours=elapsed_hours)
+        u_wake, v_wake = env.sample_post_storm_inertial_wake(lat, lon, elapsed_hours=elapsed_hours)
         u_curr, v_curr = compute_total_surface_drift_current(
-            u_ocean_geostrophic=u_geo + u_res + u_tide + particle.u_current_anom,
-            v_ocean_geostrophic=v_geo + v_res + v_tide + particle.v_current_anom,
+            u_ocean_geostrophic=u_geo + u_res + u_tide + u_wake + particle.u_current_anom,
+            v_ocean_geostrophic=v_geo + v_res + v_tide + v_wake + particle.v_current_anom,
             u10_wind=u_wind_pert,
             v10_wind=v_wind_pert,
             latitude_deg=lat,
@@ -1016,21 +1168,51 @@ class ForwardDriftSimulator:
                 # 4. Sub-step Bathymetric Reef & Vector Coastline Collision Check (with paleobathymetry & flooding draft)
                 eff_draft_chk = self.profile.effective_draft_at_flooding(p.flooding_fraction)
                 grounding_event = None
+                sustained_wspd = math.hypot(u_wind, v_wind)
                 for frac in (0.5, 1.0):
                     chk_lat = p.lat + frac * d_lat
                     chk_lon = p.lon + frac * d_lon
+                    chk_depth = env.sample_water_depth(chk_lat, chk_lon)
+                    surge_m = (
+                        env.sample_storm_surge(
+                            lat=chk_lat,
+                            lon=chk_lon,
+                            water_depth_m=chk_depth,
+                            u10_wind_m_s=u_wind,
+                            v10_wind_m_s=v_wind,
+                            wave_height_hs_m=hs,
+                            elapsed_hours=t_h + frac * (dt_step / 3600.0),
+                        )
+                        if (
+                            env.enable_storm_surge
+                            and 0.0 < chk_depth <= 45.0
+                            and (sustained_wspd >= 16.5 or env.active_cyclone is not None)
+                        )
+                        else 0.0
+                    )
                     ge = check_particle_grounding(
                         lat=chk_lat,
                         lon=chk_lon,
                         vessel_draft_m=eff_draft_chk,
-                        bathymetry_source=env.sample_water_depth,
+                        bathymetry_source=chk_depth,
                         tide_height_m=tide_h,
                         wave_height_m=hs,
                         timestamp_s=current_t + frac * dt_step,
+                        storm_surge_m=surge_m,
                     )
                     grounding_event = ge
                     land_hit_pt: Optional[Tuple[float, float]] = None
-                    if env.coastline_mask is not None:
+                    mtile_chk = (
+                        env.bathymetry_source.matching_tile(chk_lat, chk_lon)
+                        if hasattr(env.bathymetry_source, "matching_tile")
+                        else None
+                    )
+                    in_cudem_surf = (
+                        mtile_chk is not None
+                        and getattr(mtile_chk, "resolution_tag", "") == "noaa_cudem_10m"
+                        and chk_depth > 0.5
+                    )
+                    if env.coastline_mask is not None and not in_cudem_surf:
                         land_hit_pt = env.coastline_mask.segment_land_intersection_point(
                             p.lat, p.lon, chk_lat, chk_lon
                         )
@@ -1203,6 +1385,12 @@ class ForwardDriftSimulator:
                         else:
                             glide_hdg = float(self.rng.uniform(0.0, 360.0))
 
+                    pyc_d = env.sample_pycnocline_depth(sps_lat_ref, sps_lon_ref, active_cyclone_wind_ms=cyc_wspd_mid)
+                    dens_fn = (
+                        (lambda z_m, la0=sps_lat_ref, lo0=sps_lon_ref, cw=cyc_wspd_mid: env.sample_seawater_density(la0, lo0, z_m, cw))
+                        if env.stratification_grid is not None
+                        else None
+                    )
                     final_x_m, final_y_m, descent_time_s, _ = simulate_3d_descent(
                         sps_x_m=0.0,
                         sps_y_m=0.0,
@@ -1212,6 +1400,8 @@ class ForwardDriftSimulator:
                         glide_heading_deg=glide_hdg,
                         seafloor_depth_fn=_seafloor_depth_fn if env.bathymetry_source is not None else None,
                         hull_section=hull_sec,
+                        density_profile_fn=dens_fn,
+                        pycnocline_depth_m=pyc_d,
                     )
 
                     d_seafloor_lat, d_seafloor_lon = meters_to_lat_lon_offsets(final_x_m, final_y_m, p.lat)

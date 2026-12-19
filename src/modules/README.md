@@ -1,70 +1,28 @@
-# Decoupled Environmental Physics Modules (`src/modules/`)
+# Environmental Physics & Data Modules (`src/modules/`)
 
-This package implements independent numerical solvers for atmospheric, hydrodynamic, tidal, wave, cyclone, bathymetric, and deep-water forcing, along with observational data loaders and archival/multi-source wreck catalog builders. Full governing equations are documented in [`docs/methodology.md`](../../docs/methodology.md).
-
----
-
-## 1. Physics Modules
-
-### A. Stokes Wave Drift (`stokes.py`)
-Narrow-band deep-water wave mass transport acts on surface hulls independently of geostrophic ocean currents:
-$$U_s(0) = \frac{\pi^3 H_s^2}{g T_p^3}$$
-Vertical depth attenuation:
-$$U_s(z) = U_s(0) \exp(2 k z), \quad k = \frac{4\pi^2}{g T_p^2}, \quad z \le 0$$
-
-### B. Atmospheric Turbulence, OU Correlation & Coastal Land-Sea Breeze (`wind.py`)
-* **Weibull Stochastic Gust Turbulence**: Samples normalized boundary-layer wind fluctuations preserving $\mathbb{E}[\text{multiplier}] = 1.0$ with standard deviation scaled directly to `turbulence_intensity`.
-* **Ornstein-Uhlenbeck Synoptic Anomalies (`step_ou_process`)**: Generates temporally correlated velocity anomalies across successive time steps rather than white-noise draws.
-* **Island Coastal Diurnal Breeze**: Models daytime onshore heating and nighttime offshore katabatic drainage near high-relief Caribbean islands (Cuba, Hispaniola, Jamaica, Puerto Rico):
-  $$\Delta \vec{U}_{\text{breeze}}(d, t) = V_{\max} \cdot \sin\left(\frac{2\pi (t_{\text{local}} - 9)}{24}\right) \exp\left(-\frac{d}{d_0}\right) \hat{n}_{\text{coast}}$$
-
-### C. Ocean Currents, Gridded Climatology & Anomalous Ekman Shear (`current.py`)
-* **Gridded Surface & 3D Multi-Depth Velocity (`OceanCurrentGrid`, `OceanCurrent3DGrid`)**: Bilinear interpolation of monthly surface current grids `(U, V)` loaded from NOAA AOML Global Drifter Program climatology (`caribbean_currents_monthly.nc`), with ascending axis validation, $\cos(\phi)$-scaled KDTree lookups, $C^0$-continuous coastal attenuation across masked boundaries, and speed-scaled mesoscale eddy dispersion (`sample_eddy_std`). `OceanCurrent3DGrid` loads HYCOM GLBy0.08 3D multi-depth currents (`caribbean_hycom_3d_currents.nc`, 0.08° ≈ 9 km across 10 depth levels from 0 m to 4,000 m) for trilinear vertical current shear during 3D descent and ascent.
-* **Ekman Boundary Layer**: Surface wind stress $\tau = \rho_a C_d W_{10}^2$ deflects surface drift $+45^\circ$ to the right of the wind in the Northern Hemisphere (Coriolis parameter $f = 2\Omega\sin\phi > 0$):
-  $$V_0 = \frac{\tau}{\rho_w \sqrt{|f| A_z}}$$
-  When operating on NOAA AOML 15 m drogued drifter climatology (`includes_climatological_ekman=True`), `compute_anomalous_ekman_velocity` applies only the storm-wind Ekman anomaly above seasonal background trades so steady trade-wind Ekman transport is not double-counted.
-* **Depth Interpolation**: Smooth cosine transition between surface currents and deep reference layers.
-
-### D. Harmonic Tides (`tides.py`)
-Four-constituent ($M_2, S_2, K_1, O_1$) Caribbean and Western Atlantic harmonic tidal solver (`evaluate_tidal_state`, anchored to J2000.0 UTC via `compute_tidal_epoch_hours`) providing smooth sub-basin tidal elevation $\eta_{\text{tide}}(t)$ for shallow keel clearance and onshore-oriented shelf flood/ebb currents $(u_{\text{tide}}, v_{\text{tide}})$.
-
-### E. Extreme Events: Holland Cyclone Vortex & Moving Tracks (`extreme_event.py`)
-Synthesizes parametric cyclonic wind and barometric pressure fields (Holland, 1980) for both hemispheres, supporting both static snapshots (`TropicalCyclone`) and time-evolving multi-fix tracks (`StormTrack`) linearly interpolated from NOAA IBTrACS v04r01 with finite-difference translation velocity $(u_{\text{trans}}, v_{\text{trans}})$:
-$$P(r) = P_c + (P_n - P_c) \exp\left(-\left(\frac{R_{\max}}{r}\right)^B\right)$$
-$$V_{\text{grad}}(r) = \sqrt{\frac{B}{\rho_a} \left(\frac{R_{\max}}{r}\right)^B \Delta P \exp\left(-\left(\frac{R_{\max}}{r}\right)^B\right) + \left(\frac{r f}{2}\right)^2} - \frac{r f}{2}$$
-Incorporates boundary-layer cross-isobar inflow angles ($15^\circ\text{–}25^\circ$) and forward storm translation asymmetry.
-
-### F. 3D Water Column Descent & Ascent (`deep_water.py`)
-* **Terminal Descent Velocity**: Balances negative submerged weight against quadratic hydrodynamic drag:
-  $$w_{\text{term}} = \sqrt{\frac{2 (\rho_{\text{hull}} - \rho_{\text{water}}) V_{\text{disp}} g}{\rho_{\text{water}} C_d A_{\text{proj}}}}$$
-* **Symmetric Bi-Directional Trajectories**:
-  * Forward 3D descent integrates multi-depth horizontal current deflections and hydrodynamic glide ($L/D$).
-  * Inverse 3D ascent reverses velocity vectors ($-\vec{V}_{\text{deep}} - \vec{V}_{\text{glide}}$) from seafloor wreck coordinates up to the Surface Point of Sink (SPS).
-
-### G. Bathymetric Collision, 10 m CUDEM / 90 m CRM, Coral Reef Crests, Coastlines, Eddy Currents, Paleoclimate & Reanalysis (`collision.py`, `coastal_bathymetry.py`, `reef_crests.py`, `coastline.py`, `eddy_currents.py`, `paleoclimate.py`, `reanalysis.py`)
-* **Bathymetric Grounding, Multi-Scale Coastal DEMs & Reef Crests (`collision.py`, `coastal_bathymetry.py`, `reef_crests.py`)**: Evaluates instantaneous water depth under the keel against `CompositeBathymetricGrid` arrays fusing 6 ultra-fine 1/3-arc-second ($\approx 10\text{ m}$) NOAA CUDEM surf-bar tiles and 10 regional 3-arc-second ($\approx 90\text{ m}$) NOAA Coastal Relief Model tiles (`coastal_crm_3s_tiles.npz`) with 914 NOAA ENC S-57 and Natural Earth 10m coral reef-crest / foul-shoal polygons (`caribbean_reef_crests.geojson` via `ReefCrestMask`) and 30-arc-second NOAA ETOPO 2022 offshore, incorporating depth-limited breaking wave-trough plunge ($D_{\text{eff}} = Z_{\text{depth}} + \eta_{\text{tide}} - \frac{1}{2}\min(H_s, 0.78(Z_{\text{depth}} + \eta_{\text{tide}})) \le Z_{\text{draft}}$).
-* **Vector Coastlines (`coastline.py`)**: Natural Earth 10m clipped Caribbean/W-Atlantic land polygons (`caribbean_coastline_10m.geojson`, 692 polygons) indexed via `shapely.STRtree` for fast `is_land` and `segment_crosses_land` checks so narrow cays and barrier islands do not blur into coarse grid cells.
-* **Daily 3D Eddy Currents & Meander Ensembles (`eddy_currents.py`)**: `HistoricalEddyCurrentProvider` fetches and caches 1/12° ($\approx 8\text{ km}$) 3D ocean current patches from HYCOM GOFS 3.1 (`1994–2015`), HYCOM `GLBy0.08/expt_93.0` (`2018–2024`), and NOAA PSL GODAS (`1993+`), while `sample_meander_realization` draws cross-stream Loop Current and Gulf Stream meander states for pre-1993 losses.
-* **Two-Axis Era & Paleoclimate Modifiers (`paleoclimate.py`)**: Decouples chronological era (`year`) from hull construction (`VesselProfile`), applying historical Western Atlantic sea-level and Mississippi Delta subsidence depth offsets, Little Ice Age tropical SST Potential-Intensity scaling, and Straits of Florida paleocurrent scaling.
-* **Sub-Daily Reanalysis, ERA5-Wave Directional Swell & NOAA ICOADS Shipboard Logs (`reanalysis.py`, `icoads.py`)**: `HistoricalReanalysisProvider` fetches and caches snapshot and sub-daily 10 m wind and directional swell/Stokes series (`SubdailyWindWaveSeries`) from Open-Meteo ERA5 + ECMWF ERA5-Wave (1950–present, hourly $H_s, T_p, \theta_{\text{wave}}, \mathbf{u}_{\text{Stokes}}$), ERA5 (1940–1949), NOAA 20CRv3 OPeNDAP (1836–1939), and cached NOAA ICOADS digitized shipboard logbooks (`ICOADSShipboardGrid` over 1800–1939, `1,680` monthly grids / `176,935` ship-track cells in `data/raw/environmental/icoads_caribbean_1800_1939.npz`).
+I organized all environmental physics solvers and observational data loaders into independent, unit-tested modules under `src/modules/` so the forward simulator, reverse backtracker, and inverse seafloor verifier call the exact same physical functions. Full derivations appear in [`docs/methodology.md`](../../docs/methodology.md).
 
 ---
 
-## 2. Data Loaders & Network Builders
+## 1. Ocean, Wave, Storm & Sinking Physics
 
-### H. Archival Knowledge Extraction (`wiki_extractor.py`)
-Streaming parser extracting maritime wreck accounts, right-censored near-miss casualties, and taphonomic exposure regimes from compressed Wikipedia XML archives (`enwiki_*.xml.bz2`) and JSON dumps:
-* Filters articles within geographic bounds ($9^\circ\text{N}\text{–}35^\circ\text{N}$, $98^\circ\text{W}\text{–}55^\circ\text{W}$).
-* Extracts narrative loss accounts, dates, infoboxes, coordinates, and canonical Wikipedia URLs (`wiki_url`).
-* Categorizes sites into `sheltered_deep`, `sheltered_topographic`, and `exposed_high_energy` exposure regimes with a stratified 75/25 train/test split.
+* **Stokes Wave Drift (`stokes.py`):** Computes wave-driven surface mass transport $U_s(0) = \pi^3 H_s^2 / (g T_p^3)$ and its exponential decay over hull draft $U_s(z) = U_s(0)\exp(2kz)$, acting alongside ocean currents.
+* **Wind Turbulence, Autocorrelation & Island Breezes (`wind.py`):** Draws mean-preserving Weibull wind gusts, evolves multi-hour synoptic wind and eddy anomalies via Ornstein–Uhlenbeck autocorrelation (`step_ou_process`) rather than unrealistic white-noise jumps, and models daytime/nighttime coastal breezes near high-relief Caribbean islands.
+* **Surface & 3D Ocean Currents (`current.py`, `eddy_currents.py`):** `OceanCurrentGrid` interpolates monthly NOAA AOML 0.25° drifter climatology (`caribbean_currents_monthly.nc`) with coastal boundary tapering and speed-scaled eddy spread. `OceanCurrent3DGrid` and `HistoricalEddyCurrentProvider` load 3D multi-depth currents (`0–4,000 m`) from HYCOM `GLBy0.08` and date-specific daily 1/12° HYCOM GOFS 3.1 / NOAA GODAS snapshots (1993–present), plus stochastic Loop Current / Gulf Stream meander draws for pre-satellite losses. `compute_anomalous_ekman_velocity` adds only the storm-wind Ekman shear above background trade winds so climatological Ekman drift is never double-counted.
+* **Astronomical Shelf Tides (`tides.py`) & Hurricane Storm Surge (`storm_surge.py`):** `tides.py` solves four harmonic constituents ($M_2, S_2, K_1, O_1$ anchored to J2000.0 UTC) for coastal tide height and flood/ebb currents. `storm_surge.py` adds inverse-barometer sea-surface lift plus slope-modulated onshore wind and breaking-wave setup (`compute_coastal_storm_surge_m`, calibrated against `1,266` hourly NOAA CO-OPS hurricane tide-gauge observations and gated to active storm forcing).
+* **Moving Hurricane Vortices (`extreme_event.py`):** Evaluates 2D Holland (1980) pressure and gradient-wind profiles with cross-isobar inflow ($15^\circ\text{–}25^\circ$) and forward storm-motion asymmetry along time-interpolated NOAA IBTrACS tracks (`StormTrack`) or pre-1851 archival hurricane reconstructions.
+* **3D Stratified Water Column & Post-Storm Inertial Wake (`water_column.py`, `deep_water.py`):**
+  * `WOA23StratificationGrid` loads 102-level (`0–5,500 m`) NOAA World Ocean Atlas 2023 temperature, salinity, UNESCO EOS-80 in-situ seawater density $\rho(z)$, and pycnocline depth (`caribbean_woa23_3d_stratification.nc`), modulated under active cyclones by `HurricaneGliderCalibration` (`3,333` U.S. IOOS hurricane ocean-glider profiles).
+  * `ArgoSubsurfaceDriftGrid` blends `35,785` Global Argo `~1,000 m` float drift trajectories (`399` floats) with 3D thermal-wind shear, while `evaluate_post_storm_inertial_wake` adds clockwise near-inertial upper-ocean oscillations (`+12..48 h` post-eye passage, calibrated on `2,918` NOAA GDP storm-passage buoy fixes) whenever synoptic wind-forced HYCOM currents are not already active.
+  * `simulate_3d_descent` and `simulate_3d_ascent_backtrack` integrate `0–110 m` trapped-air venting, WOA23 buoyancy/pycnocline braking, multi-depth horizontal currents, and hull glide ($L/D$) with exact forward–backward kinematic symmetry.
+* **Multi-Resolution Bathymetry, Reef Crests & Vector Coastlines (`collision.py`, `coastal_bathymetry.py`, `reef_crests.py`, `coastline.py`):** `CompositeBathymetricGrid` queries 23 regional high-resolution tiles sorted finest-first—6 `~10 m` NOAA CUDEM lidar surf-zone tiles, 10 `~90 m` U.S. NOAA CRM tiles, and 7 `9s–15s` (`~270–450 m`) non-U.S. Caribbean & Bermuda tiles (`non_us_caribbean_bathymetry_tiles.npz`)—falling back to `~900 m` NOAA ETOPO 2022 offshore, paired with 914 NOAA S-57 coral/rock shoal polygons (`ReefCrestMask`) and 692 Natural Earth 10m vector island/mainland polygons (`STRtree`-indexed). Grounding occurs when effective water depth under tide, storm surge, historical sea-level offset, and breaking wave troughs drops below hull draft:
+  $$D_{\text{eff}} = Z_{\text{depth}} + \eta_{\text{tide}} + \eta_{\text{surge}} - \frac{1}{2}\min\bigl(H_s,\, 0.78(Z_{\text{depth}} + \eta_{\text{tide}} + \eta_{\text{surge}})\bigr) \le Z_{\text{draft}}$$
+* **Historical Reanalysis, Colonial Logbooks & Paleoclimate (`reanalysis.py`, `icoads.py`, `paleoclimate.py`):** Pulls cached sub-daily winds and directional wave swell from ERA5 / ERA5-Wave (1940–present), NOAA 20CRv3 (1836–1939), NOAA ICOADS shipboard logs (1800–1939), CLIWOC 2.1 Spanish/British/Dutch/French colonial logbooks (`17,411` Caribbean fixes, 1750–1855), Little Ice Age sea-level offsets, and the Trouet et al. (2016) `1495–2010` Caribbean paleotempestology index (`noaa_paleo_caribbean_pre1851_cyclones.csv`).
 
-### I. Colonial Roadsteads & Convoy Routing Network (`roadstead_network.py`)
-Geospatial graph builder defining historical Caribbean roadsteads, submerged colonial ports, and emergency diversion corridors:
-* **Submerged Ports**: *Port Royal* (Jamaica, 1692) and *Nombre de Dios* (Panama, 1596).
-* **Hurricane Roadsteads**: *Dry Tortugas*, *Isle of Pines*, *Roatán*, *Virgin Gorda*, and *Sint Eustatius*.
-* **Corridor Diversions & Tactical Seamanship**: Computes geodesic distances and wind/current hazard attributes for emergency detour edges linking roadsteads to main *Carrera de Indias* routes (21-node, 25-edge GeoJSON graph for [`src/models/convoy_gnn.py`](../models/convoy_gnn.py)), and exposes `compute_tactical_seamanship_velocity` so damaged vessels retaining partial steerage (`SAILING_DAMAGED`) claw off shoaling lee shores or divert toward reachable downwind hurricane roadsteads before losing steerage.
+---
 
-### J. Environmental Data Loaders (`data_loaders.py`), Maritime Gazetteer (`gazetteer.py`) & Multi-Source Merger (`multi_source.py`)
-* **`data_loaders.py`**: Loads NOAA ETOPO 2022 30s (`caribbean_etopo2022_30s.nc`) and ETOPO1 (`caribbean_etopo1.nc`) NetCDF bathymetry (`resolve_best_bathymetry_path`), NOAA AOML monthly surface current climatology (`caribbean_currents_monthly.nc`), and NOAA IBTrACS v04r01 best-track CSVs (`ibtracs.NA.list.v04r01.csv`), with moving `StormTrack` construction (`build_ibtracs_storm_track`), multi-century site storm extraction (`extract_site_storm_chronology`), 3D unit-sphere KDTree batch enrichment, and WMO 6-hourly `TS`/`SS` monthly storm time-series aggregation (`build_monthly_storm_timeseries`).
-* **`gazetteer.py`**: Maps archival place descriptions (`lkp_description`, loss-context `evidence_quote`) against 125 marine reference sites (81 Tier-2 local reefs/harbors $\le 15\text{ km}$, 44 Tier-3 islands/sub-basins $> 15\text{ km}$; 293 aliases) with out-of-basin and voyage-origin exclusion, lifting NOAA ETOPO + IBTrACS coverage on the 783-vessel historical cohort to 642 vessels (82.0%) while keeping `has_precise_wreck_coords = False` so coarse matches never enter the charted wreck catalog.
-* **`multi_source.py`**: Ingests, filters (non-ship obstructions, oil spills, museum/active ships, aircraft, inland sites, Pacific spillover), backfills precise Wikipedia coordinates via Wikidata P625/OSM/AWOIS, assigns canonical nationality/era/sub-basin labels, and deduplicates 5,647 marine shipwrecks across six public registries (including BOEM deep-water copper-sheathed ROV archaeological surveys).
+## 2. Catalog Builders, Gazetteer & Colonial Routing (`data_loaders.py`, `multi_source.py`, `wiki_extractor.py`, `gazetteer.py`, `roadstead_network.py`)
+
+* **`data_loaders.py`:** NetCDF/CSV loaders for ETOPO 2022, AOML currents, HYCOM 3D currents, and NOAA IBTrACS v04r01, plus 6-hourly WMO `TS`/`SS` monthly cyclone energy (`ACE`) time-series construction (`2,110` continuous months, 1851–2026).
+* **`multi_source.py` & `wiki_extractor.py`:** Clean, filter (removing non-ship obstructions, aircraft, inland losses, and active museum vessels), and deduplicate **`5,647` marine shipwrecks** across six public registries (`3,364` NOAA ENC, `1,731` NOAA AWOIS, `237` OpenStreetMap, `227` Wikipedia, `81` Wikidata, `7` BOEM deep-water ROV wrecks), alongside the **`783`-vessel** archival narrative cohort (`clean_shipwrecks.csv`, stratified 75/25 train/test split: `590` train / `193` test).
+* **`gazetteer.py` & `roadstead_network.py`:** Geocode archival reef/harbor descriptions across 125 Caribbean marine reference sites (keeping coarse matches flagged `has_precise_wreck_coords = False` so they never contaminate charted wreck targets) and define the 21-node, 25-edge colonial convoy and hurricane-roadstead diversion network.

@@ -19,10 +19,12 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 import numpy as np
+import pandas as pd
 
 from src.modules.data_loaders import resolve_data_path
 
 DEFAULT_ICOADS_NPZ_PATH = "data/raw/environmental/icoads_caribbean_1800_1939.npz"
+DEFAULT_CLIWOC_CSV_PATH = "data/raw/environmental/cliwoc21_caribbean_logbooks_1662_1855.csv"
 
 
 @dataclass(frozen=True)
@@ -148,13 +150,21 @@ class ICOADSShipboardGrid:
         year: int,
         month: int,
     ) -> Optional[ICOADSShipboardObservation]:
-        """Query exact year-month shipboard logbooks, falling back to +/-5 yr same-month decadal composite."""
-        if not (1780 <= int(year) <= 1939 and 1 <= int(month) <= 12):
+        """Query exact year-month shipboard logbooks (CLIWOC 1662-1855 + NOAA ICOADS 1800-1939)."""
+        if not (1500 <= int(year) <= 1939 and 1 <= int(month) <= 12):
             return None
         if not (float(self.lats.min()) - 2.0 <= lat <= float(self.lats.max()) + 2.0):
             return None
         if not (float(self.lons.min()) - 2.0 <= lon <= float(self.lons.max()) + 2.0):
             return None
+
+        # Pre-1805 colonial era: prefer direct CLIWOC 2.1 Spanish/British/Dutch/French ship logbooks when nearby
+        if int(year) < 1805:
+            cliwoc_obs = query_cliwoc_shipboard_archive(lat=lat, lon=lon, year=int(year), month=int(month))
+            if cliwoc_obs is not None:
+                return cliwoc_obs
+            if int(year) < 1780:
+                return None
 
         exact_idx = self._ym_to_idx.get((int(year), int(month)))
         if exact_idx is not None:
@@ -218,8 +228,74 @@ class ICOADSShipboardGrid:
 
 
 @lru_cache(maxsize=2)
+def _load_cliwoc_dataframe(csv_path: str | Path = DEFAULT_CLIWOC_CSV_PATH) -> Optional[pd.DataFrame]:
+    resolved = resolve_data_path(csv_path)
+    if not resolved.exists():
+        return None
+    df = pd.read_csv(resolved)
+    df = df.dropna(subset=["year", "month", "lat", "lon", "u10_m_s", "v10_m_s"]).copy()
+    return df if not df.empty else None
+
+
+def query_cliwoc_shipboard_archive(
+    lat: float,
+    lon: float,
+    year: int,
+    month: int,
+    max_radius_deg: float = 5.5,
+) -> Optional[ICOADSShipboardObservation]:
+    """Query CLIWOC 2.1 (1750-1855) colonial naval logbook winds & barometric pressures."""
+    df = _load_cliwoc_dataframe()
+    if df is None or not (1 <= int(month) <= 12):
+        return None
+
+    cos_la = max(0.1, math.cos(math.radians(lat)))
+    m_df = df[df["month"] == int(month)]
+    if m_df.empty:
+        return None
+
+    # 1. Exact +/- 6 year window around loss year (when within CLIWOC 1750-1855 span)
+    for half_yr, tag in ((6, "cliwoc21_decadal"), (120, "cliwoc21_colonial_clim")):
+        sub = m_df[(m_df["year"] >= int(year) - half_yr) & (m_df["year"] <= int(year) + half_yr)]
+        if sub.empty and tag == "cliwoc21_decadal":
+            continue
+        if sub.empty:
+            sub = m_df
+        d_deg = np.hypot(sub["lat"].to_numpy() - lat, (sub["lon"].to_numpy() - lon) * cos_la)
+        keep = d_deg <= max_radius_deg
+        if int(np.sum(keep)) < 3:
+            continue
+        sub_k = sub.iloc[np.where(keep)[0]]
+        d_k = d_deg[keep]
+        w = 1.0 / np.maximum(0.20, d_k) ** 2
+        w_sum = float(np.sum(w))
+        u_m = float(np.sum(w * sub_k["u10_m_s"].to_numpy()) / w_sum)
+        v_m = float(np.sum(w * sub_k["v10_m_s"].to_numpy()) / w_sum)
+        ws_m = max(math.hypot(u_m, v_m), float(np.sum(w * sub_k["wind_speed_m_s"].to_numpy()) / w_sum))
+        slp_valid = sub_k["slp_hpa"].notna().to_numpy()
+        if np.any(slp_valid):
+            w_p = w[slp_valid]
+            p_m = float(np.sum(w_p * sub_k["slp_hpa"].to_numpy()[slp_valid]) / float(np.sum(w_p)))
+        else:
+            p_m = 1013.25
+        return ICOADSShipboardObservation(
+            source=f"{tag}:{int(year):04d}_m{int(month):02d}",
+            year=int(year),
+            month=int(month),
+            lat=round(lat, 4),
+            lon=round(lon, 4),
+            u10_wind_m_s=round(u_m, 3),
+            v10_wind_m_s=round(v_m, 3),
+            scalar_wind_speed_m_s=round(ws_m, 3),
+            pressure_hpa=round(p_m, 2),
+            contributing_cells=int(len(sub_k)),
+        )
+    return None
+
+
+@lru_cache(maxsize=2)
 def load_icoads_shipboard_grid(
     path: str | Path = DEFAULT_ICOADS_NPZ_PATH,
 ) -> Optional[ICOADSShipboardGrid]:
-    """Load and cache the 1800–1939 NOAA ICOADS shipboard grid if present on disk."""
+    """Load and cache the 1800–1939 NOAA ICOADS (+ 1750–1855 CLIWOC 2.1) shipboard grid if present on disk."""
     return ICOADSShipboardGrid.from_npz(path)

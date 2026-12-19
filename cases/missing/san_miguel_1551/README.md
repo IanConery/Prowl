@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`19.9193°N, 70.9514°W`** |
-| **Mean Predicted Water Depth** | **`369 m`** |
-| **50% Core Search Zone** | **`534.4 km²`** |
-| **80% Search Zone** | **`1,224.0 km²`** |
-| **95% Search Zone** | **`2,259.0 km²`** *(down from `8,447.9 km²` naive radius — **`73.3%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`19.9223°N, 70.9406°W`** |
+| **Mean Predicted Water Depth** | **`401 m`** |
+| **50% Core Search Zone** | **`565.6 km²`** |
+| **80% Search Zone** | **`1,271.4 km²`** |
+| **95% Search Zone** | **`2,299.4 km²`** *(down from `8,447.9 km²` naive radius — **`72.8%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `19.9000°N, 70.8200°W` (Tier 2, `Northern Hispaniola shelf off Puerto Plata and Isabel de Torres`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -42,7 +42,7 @@ High-energy northern Dominican carbonate reef terrace (`10–45 m`). Towed marin
 | **Hull Dimensions ($L \times B \times T$)** | `23.0 m × 7.2 m × 3.40 m` (freeboard `2.30 m`) |
 | **Displacement & Material** | `260 t` (`wood`, `dense_bullion_ore`) |
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 170.8\text{ m}^2$, $A_{\text{below}} = 61.0\text{ m}^2$, $R_w = 1.673$ |
-| **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
+| **Bathymetry & Coastline Layer** | `noaa_dem_15s+noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m04` | Storm: `none` |
 | **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
 
@@ -58,7 +58,7 @@ High-energy northern Dominican carbonate reef terrace (`10–45 m`). Towed marin
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
+| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
-| **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |
+| **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

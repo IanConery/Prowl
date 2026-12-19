@@ -367,6 +367,8 @@ class InverseBacktrackModel:
         u_curr: float,
         v_curr: float,
         water_depth_m: float,
+        u_sub_curr: Optional[float] = None,
+        v_sub_curr: Optional[float] = None,
     ) -> Tuple[float, float]:
         """Predict reverse displacement (dx_east_m, dy_north_m) from seafloor resting -> LKP/SPS."""
         dt_s = max(0.0, drift_hours) * 3600.0
@@ -383,9 +385,14 @@ class InverseBacktrackModel:
         v_surf = self.c_curr * v_curr + k_eff * rw * v_w_rot
 
         t_desc = max(0.0, water_depth_m) / max(0.3, profile.effective_terminal_descent_rate())
-        col_sc = _subsurface_column_current_scale(water_depth_m)
-        sub_dx = self.beta_subsurface * (u_curr * col_sc) * t_desc
-        sub_dy = self.beta_subsurface * (v_curr * col_sc) * t_desc
+        if u_sub_curr is not None and v_sub_curr is not None:
+            # u_sub_curr, v_sub_curr is already the true 3D baroclinic + Argo depth-averaged column velocity
+            sub_dx = u_sub_curr * t_desc
+            sub_dy = v_sub_curr * t_desc
+        else:
+            col_sc = _subsurface_column_current_scale(water_depth_m)
+            sub_dx = self.beta_subsurface * (u_curr * col_sc) * t_desc
+            sub_dy = self.beta_subsurface * (v_curr * col_sc) * t_desc
 
         # Reverse displacement is negative forward displacement
         rev_dx = -(u_surf * dt_s + sub_dx)
@@ -439,9 +446,17 @@ class InverseBacktrackModel:
             for j in range(n_lon):
                 lo = float(grid_lons[j])
                 raw_depth = float(env.sample_water_depth(la, lo))
+                # Inside 1/3s (~10 m) NOAA CUDEM lidar tiles, trust lidar water depth (> 0.5 m) over 1:10M Natural Earth
+                bsrc = getattr(env, "bathymetry_source", None)
+                mtile = bsrc.matching_tile(la, lo) if hasattr(bsrc, "matching_tile") else None
+                in_cudem_water = mtile is not None and getattr(mtile, "resolution_tag", "") == "noaa_cudem_10m" and raw_depth > 0.5
                 # Dry land cells receive near-zero seafloor likelihood
-                if (env.bathymetry_source is not None and raw_depth <= -1.0) or (
-                    getattr(env, "coastline_mask", None) is not None and env.coastline_mask.is_land(la, lo)
+                if (env.bathymetry_source is not None and raw_depth <= 0.0 and mtile is not None) or (
+                    env.bathymetry_source is not None and raw_depth <= -1.0
+                ) or (
+                    not in_cudem_water
+                    and getattr(env, "coastline_mask", None) is not None
+                    and env.coastline_mask.is_land(la, lo)
                 ):
                     log_like[i, j] = -40.0
                     continue
@@ -475,6 +490,11 @@ class InverseBacktrackModel:
                             u_w_loc, v_w_loc, u_cyc_mid, v_cyc_mid, dist_to_eye_km=eye_info[0], r_max_km=eye_info[1]
                         )
 
+                u_sub_c: Optional[float] = None
+                v_sub_c: Optional[float] = None
+                if depth_m > 100.0 and hasattr(env, "sample_subsurface_column_average"):
+                    u_sub_c, v_sub_c = env.sample_subsurface_column_average(la, lo, depth_m, uc_cand, vc_cand)
+
                 rev_dx, rev_dy = self.predict_reverse_offset_m(
                     profile=profile,
                     drift_hours=drift_hours,
@@ -483,6 +503,8 @@ class InverseBacktrackModel:
                     u_curr=u_curr,
                     v_curr=v_curr,
                     water_depth_m=depth_m,
+                    u_sub_curr=u_sub_c,
+                    v_sub_curr=v_sub_c,
                 )
                 pred_lkp_lat = la + (rev_dy / m_per_lat)
                 pred_lkp_lon = lo + (rev_dx / m_per_lon)

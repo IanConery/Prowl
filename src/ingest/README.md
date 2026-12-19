@@ -1,31 +1,32 @@
-# Case Dossiers, Archival Intake & Epistemic Priors (`src/ingest/`)
+# Case Dossiers, Archival Intake & Navigation Priors (`src/ingest/`)
 
-This package converts historical shipwreck sources—local corpus entries, encyclopedia or archival URLs, raw logbook narratives, and curated YAML case files—into validated simulation inputs with calibrated spatial and temporal uncertainty priors.
-
----
-
-## 1. Canonical YAML Case Dossiers (`dossier.py`)
-
-`WreckCaseDossier` defines the human-auditable schema used across `cases/benchmarks/*.yaml` (10 documented validation losses) and `cases/missing/<case_id>/dossier.yaml` (12 self-contained unfound target folders, resolved via `discover_dossiers` and `resolve_dossier_path`):
-* **`VesselDimensionsSpec`**: Parameterizes hull length, beam, draft, freeboard, superstructure or rig height, solidity, displacement mass, hull material, mast count, and rig type (with optional `preset_name` base profile and explicit dimension overrides).
-* **`LKPSpec`**: Records Last Known Position (LKP) or Surface Point of Sink (SPS) coordinates, archival credibility tier (`1`–`3`), provenance label, $1\sigma$ spatial/temporal uncertainty (with optional anisotropic `lat_std_nmi`, `lon_std_nmi`, and dead-reckoning current bias offsets), naive circular search radius, drift window, and initial structural damage fraction.
-* **`EnvironmentSpec`**: Captures 10 m wind components, surface and deep ocean currents, wave height/period, water depth, and optional pre-1851 parametric `ArchivalStormSpec` vortices.
-* **`DownstreamEvidenceSpec`, `NegativeSurveySpec`, `AlternativeHypothesisSpec` & `SourceCitationSpec`**: Encodes independent post-loss surface clues (debris, lifeboats, survivor landings) for reverse backtracking, prior negative sonar/magnetometer survey zones ($P_{\text{detect}}$) for Bayesian post-survey probability updating, weighted alternative LKP/weather hypotheses for mixture simulation, weighted archival citations, and optional `GroundTruthSpec` coordinates for benchmark evaluation.
+I built this package to turn historical shipwreck sources—colonial fleet dispatches, Coast Guard casualty boards, catalog rows, and YAML case files—into validated simulation inputs with explicit spatial and timing uncertainty.
 
 ---
 
-## 2. Archival Intake & Automated Drafting (`archival_intake.py`)
+## 1. YAML Case Dossiers (`dossier.py`)
 
-Drafts inspectable YAML dossiers via three entry points (`scripts/run_search.py --draft-name`, `--draft-url`, `--draft-text`):
-1. **Corpus & Colonial Archive Lookup (`draft_dossier_from_name`)**: Resolves vessels from public *Archivo General de Indias* (*Carrera de Indias*) summaries (`data/raw/external/agi_colonial_shipwrecks.json`) and `data/processed/clean_shipwrecks.csv`, scaling archetype dimensions by displacement tonnage and geocoding place descriptions via `src/modules/gazetteer.py` when explicit coordinates are absent.
-2. **Text & URL Drafting (`draft_dossier_from_text`, `draft_dossier_from_url`)**: Extracts structured attributes via an OpenAI-compatible LLM endpoint (`settings.llm_host_url`, with bearer-token authentication when `LLM_API_KEY` is set) or deterministic regex/nautical parsing (`parser.py`), verifies hull/rig consistency through `judge.py`, and calibrates `EpistemicPrior` (`epistemic.py`).
-3. **Automatic Metocean Lookup (`_auto_fill_environment`)**: Populates water depth from NOAA ETOPO 2022 30s / ETOPO1, calendar-month surface currents from NOAA AOML 0.25° climatology, and date-specific 10 m winds and wind-sea states from cached or live ERA5 (1940–present) and NOAA 20CRv3 (1836–1939) reanalysis (`--offline` disables network fetches).
+`WreckCaseDossier` defines the human-readable schema used across `cases/benchmarks/*.yaml` (10 documented validation losses) and `cases/missing/<case_id>/dossier.yaml` (12 unfound target folders discovered via `discover_dossiers` and `resolve_dossier_path`):
+
+* **`VesselDimensionsSpec`:** Hull length, beam, draft, freeboard, superstructure or rig height, rig solidity, displacement mass, hull material, cargo density, mast count, and rig type (with optional `preset_name` base profile plus explicit overrides).
+* **`LKPSpec`:** Last Known Position (`lkp`) or Surface Point of Sinking (`sps`) coordinates, archival credibility tier (`1`–`3`), $1\sigma$ spatial and timing uncertainty (including anisotropic `lat_std_nmi`, `lon_std_nmi`, and dead-reckoning current bias offsets), naive circular search radius, drift duration, and initial structural damage fraction.
+* **`EnvironmentSpec`:** Ambient 10 m winds, surface and subsurface currents, wave height/period, water depth, and optional pre-1851 parametric `ArchivalStormSpec` hurricane tracks.
+* **`DownstreamEvidenceSpec`, `NegativeSurveySpec`, `AlternativeHypothesisSpec` & `SourceCitationSpec`:** Independent post-loss surface clues (floating debris, lifeboats, survivor beachings) for reverse backtracking, prior negative sonar/magnetometer survey polygons ($P_{\text{detect}}$) for Bayesian probability discounting, weighted alternative LKP hypotheses, primary archival citations, and optional `GroundTruthSpec` coordinates for benchmark scoring.
 
 ---
 
-## 3. Extraction, Verification & Epistemic Calibration (`schemas.py`, `parser.py`, `judge.py`, `epistemic.py`)
+## 2. Automated Dossier Drafting (`archival_intake.py`)
 
-* **`schemas.py`**: Defines `VesselExtractionRecord`, `JudgeEvaluationRecord`, and `EpistemicPrior` (mapping $1\sigma$ nautical-mile uncertainty into $2 \times 2$ metric covariance matrices and sampling LKP spatial/temporal offsets).
-* **`parser.py`**: Extracts vessel designations, loss years, hull/rig classes, tonnage, draft, length, and decimal or degrees-minutes coordinates from raw archival narratives, alongside `query_llm_host`.
-* **`judge.py`**: Evaluates extracted records against source text via remote Kev/Jev `/systemone` endpoints or deterministic physical-consistency rules (flagging rig/hull contradictions and assigning provenance tiers `1`–`3`).
-* **`epistemic.py`**: Maps provenance tiers to default priors (`Tier 1`: `2.0 nmi / 1.0 h`; `Tier 2`: `8.0 nmi / 6.0 h`; `Tier 3`: `30.0 nmi / 48.0 h`) and builds era-calibrated anisotropic navigation ellipses via `build_era_anisotropic_prior` (elongating pre-1780 dead-reckoning longitude uncertainty relative to celestial latitude). Backward-compatible re-exports of these modules remain available under `src/agents/`.
+To speed up adding new historical cases, `scripts/run_search.py` exposes three intake helpers (`--draft-name`, `--draft-url`, `--draft-text`) that write an inspectable YAML draft for human review:
+
+1. **Archive & Catalog Lookup (`draft_dossier_from_name`):** Matches vessels against public *Archivo General de Indias* (*Carrera de Indias*) summaries (`data/raw/external/agi_colonial_shipwrecks.json`) and `data/processed/clean_shipwrecks.csv`, scales hull dimensions from tonnage, and resolves place names through `src/modules/gazetteer.py` when exact coordinates are missing.
+2. **Narrative & URL Extraction (`draft_dossier_from_text`, `draft_dossier_from_url`):** Parses hull attributes and coordinates using either a local OpenAI-compatible LLM endpoint (`settings.llm_host_url`) or deterministic regex/nautical rules (`parser.py`), checks physical rig/hull consistency via `judge.py`, and assigns navigation priors via `epistemic.py`.
+3. **Environmental Auto-Fill (`_auto_fill_environment`):** Samples water depth from NOAA ETOPO 2022, monthly surface currents from NOAA AOML 0.25° climatology, and date-specific winds and waves from cached ERA5 (1940–present) or NOAA 20CRv3 (1836–1939) reanalysis (`--offline` disables network calls).
+
+---
+
+## 3. Schemas, Verification & Navigation Uncertainty (`schemas.py`, `parser.py`, `judge.py`, `epistemic.py`)
+
+* **`schemas.py`:** Defines `VesselExtractionRecord`, `JudgeEvaluationRecord`, and `EpistemicPrior` (converting nautical-mile $1\sigma$ uncertainties into local meter covariance matrices for Monte Carlo starting draws).
+* **`parser.py` & `judge.py`:** Extract vessel type, loss year, dimensions, and decimal or degrees-minutes coordinates from raw prose, then flag unsupported numbers or impossible hull/rig combinations.
+* **`epistemic.py`:** Maps source quality to baseline $1\sigma$ starting uncertainty (`Tier 1` eyewitness log: `2.0 nmi / 1.0 h`; `Tier 2` convoy escort sighting: `8.0 nmi / 6.0 h`; `Tier 3` retrospective colonial inquest: `30.0 nmi / 48.0 h`) and stretches pre-chronometer longitude uncertainty relative to celestial latitude via `build_era_anisotropic_prior`.

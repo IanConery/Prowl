@@ -248,6 +248,7 @@ class HistoricalBenchmarkRunner:
         use_survival_model: bool = True,
         use_drift_residual: bool = False,
         use_inverse_check: bool = True,
+        inverse_check_weight: float = 0.35,
         enable_tides: bool = True,
         run_pinn_check: bool = True,
         crew_psychology_mode: Optional[str] = None,
@@ -264,6 +265,7 @@ class HistoricalBenchmarkRunner:
             use_survival_model=use_survival_model,
             use_drift_residual=use_drift_residual,
             use_inverse_check=use_inverse_check,
+            inverse_check_weight=inverse_check_weight,
             enable_tides=enable_tides,
             run_pinn_check=run_pinn_check,
         )

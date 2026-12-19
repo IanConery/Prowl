@@ -10,7 +10,7 @@ Outputs five PNG charts into `docs/assets/`:
   4. `benchmark_comparison.png` — Search area reduction and peak localization error across all 10
      withheld historical benchmarks alongside 24-hour NOAA drifter error progression.
   5. `missing_wrecks_basin_map.png` — Regional Caribbean, Gulf of Mexico, and Western Atlantic map
-     showing the predicted resting positions and 95% search zones for all 6 unfound shipwrecks.
+     showing the predicted resting positions and 95% search zones for all 12 unfound shipwrecks.
 """
 
 from __future__ import annotations
@@ -927,7 +927,7 @@ def generate_benchmark_comparison() -> Path:
     ordered_keys = [
         ("atocha", "atocha_1622", "N.S. de Atocha (1622, 17 m)"),
         ("santa_margarita", "santa_margarita_1622", "Santa Margarita (1622, 8 m)"),
-        ("urca_de_lima", "urca_de_lima_1715", "Urca de Lima (1715, 4 m)*"),
+        ("urca_de_lima", "urca_de_lima_1715", "Urca de Lima (1715, 4 m)"),
         ("hms_looe", "hms_looe_1744", "HMS Looe (1744, 15 m)"),
         ("hms_fowey", "hms_fowey_1748", "HMS Fowey (1748, 8 m)"),
         ("el_cazador", "el_cazador_1784", "El Cazador (1784, 91 m)"),
@@ -978,7 +978,7 @@ def generate_benchmark_comparison() -> Path:
         height=bh,
         color=bar_colors,
         edgecolor="#0c4a6e",
-        label="Predicted 95% Search Zone (Blue = Wreck Inside, Amber = Surf-Zone Edge)",
+        label="Predicted 95% Search Zone (km², Wreck Inside 95% HPD)",
     )
 
     for idx, r in enumerate(rows):
@@ -1090,7 +1090,7 @@ def generate_missing_wrecks_basin_map(
         if set(MISSING_HISTORICAL_WRECKS.keys()).issubset(present_keys):
             gj = loaded
     if gj is None:
-        runner = HistoricalBenchmarkRunner(num_particles=140, run_pinn_check=False)
+        runner = HistoricalBenchmarkRunner(num_particles=300, run_pinn_check=False)
         res_map = {k: runner.run_case(t, rng_seed=42) for k, t in MISSING_HISTORICAL_WRECKS.items()}
         gj = runner.to_geojson(res_map)
         gj_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1329,8 +1329,8 @@ def main() -> int:
     parser.add_argument(
         "--num-particles",
         type=int,
-        default=80,
-        help="Monte Carlo particle count for spatial benchmark maps (default: 80).",
+        default=300,
+        help="Monte Carlo particle count for spatial benchmark maps (default: 300).",
     )
     args = parser.parse_args()
     ASSETS_DIR = args.out_dir

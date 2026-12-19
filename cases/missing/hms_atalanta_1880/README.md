@@ -12,11 +12,11 @@ Royal Navy 26-gun sailing training frigate (ex-HMS Juno, 923 tons burthen) that 
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`32.5975°N, 63.9466°W`** |
-| **Mean Predicted Water Depth** | **`3,723 m`** |
-| **50% Core Search Zone** | **`2,651.2 km²`** |
-| **80% Search Zone** | **`6,445.4 km²`** |
-| **95% Search Zone** | **`12,457.1 km²`** *(down from `32,595.5 km²` naive radius — **`61.8%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`32.5967°N, 63.9611°W`** |
+| **Mean Predicted Water Depth** | **`3,871 m`** |
+| **50% Core Search Zone** | **`2,713.3 km²`** |
+| **80% Search Zone** | **`6,485.8 km²`** |
+| **95% Search Zone** | **`12,346.5 km²`** *(down from `32,595.5 km²` naive radius — **`62.1%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `32.5500°N, 64.4000°W` (Tier 3, `NE departure track off St. George's, Bermuda (Jan 31 - Feb 2, 1880)`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -58,7 +58,7 @@ Deep Bermuda Rise (`3,500–4,200 m`). Because wooden hull planks degrade over 1
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
+| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
-| **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |
+| **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

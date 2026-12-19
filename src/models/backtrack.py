@@ -478,6 +478,16 @@ class ReverseLagrangianBacktracker:
             )
 
             # Deep ascent displacement relative to particle's perturbed seafloor site (0, 0)
+            pyc_d_asc = (
+                env.sample_pycnocline_depth(p_seafloor_lat, p_seafloor_lon)
+                if hasattr(env, "sample_pycnocline_depth")
+                else None
+            )
+            dens_asc_fn = (
+                (lambda z_m, la0=p_seafloor_lat, lo0=p_seafloor_lon: env.sample_seawater_density(la0, lo0, z_m))
+                if getattr(env, "stratification_grid", None) is not None
+                else None
+            )
             ascent_dx, ascent_dy, ascent_t = simulate_3d_ascent_backtrack(
                 seafloor_x_m=0.0,
                 seafloor_y_m=0.0,
@@ -486,6 +496,8 @@ class ReverseLagrangianBacktracker:
                 current_field_fn=_particle_ascent_current_fn,
                 glide_heading_deg=p_glide_heading,
                 num_depth_steps=max(10, int(seafloor_depth_m / 20.0)),
+                density_profile_fn=dens_asc_fn,
+                pycnocline_depth_m=pyc_d_asc,
             )
 
             sps_dlat, sps_dlon = meters_to_lat_lon_offsets(ascent_dx, ascent_dy, p_seafloor_lat)
@@ -544,9 +556,14 @@ class ReverseLagrangianBacktracker:
                 active_cyclone_wind_ms=cyc_ws,
             )
             _, u_tide, v_tide = env.sample_tides(lat_q, lon_q, elapsed_hours=t_query_h)
+            u_wake, v_wake = (
+                env.sample_post_storm_inertial_wake(lat_q, lon_q, elapsed_hours=t_query_h)
+                if hasattr(env, "sample_post_storm_inertial_wake")
+                else (0.0, 0.0)
+            )
             u_curr, v_curr = compute_total_surface_drift_current(
-                u_ocean_geostrophic=u_geo + u_res + u_tide + part.u_current_anom,
-                v_ocean_geostrophic=v_geo + v_res + v_tide + part.v_current_anom,
+                u_ocean_geostrophic=u_geo + u_res + u_tide + u_wake + part.u_current_anom,
+                v_ocean_geostrophic=v_geo + v_res + v_tide + v_wake + part.v_current_anom,
                 u10_wind=u_wp,
                 v10_wind=v_wp,
                 latitude_deg=lat_q,

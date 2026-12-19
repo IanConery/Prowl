@@ -144,9 +144,11 @@ def test_coastal_crm_3s_composite_bathymetry() -> None:
     assert grid.matching_tile_id(24.5292, -82.2525) == "marquesas_quicksands"
     d_marquesas = grid.sample_depth_bilinear(24.5292, -82.2525)
     assert 2.0 <= d_marquesas <= 25.0
-    # Deep offshore Atlantic point outside coastal tiles falls back smoothly to 30s ETOPO 2022
-    assert grid.matching_tile_id(23.50, -74.00) is None
+    # Crooked Island Passage resolves to non-U.S. 15s tile when cached, while open Sargasso Sea falls back to 30s ETOPO 2022
+    assert grid.matching_tile_id(23.50, -74.00) in ("bahamas_crooked_acklins_15s", None)
     assert grid.sample_depth_bilinear(23.50, -74.00) > 1000.0
+    assert grid.matching_tile_id(28.00, -70.00) is None
+    assert grid.sample_depth_bilinear(28.00, -70.00) > 4000.0
 
 
 def test_negative_survey_bayesian_updating_shifts_posterior() -> None:

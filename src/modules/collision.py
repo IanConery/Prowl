@@ -150,11 +150,12 @@ def evaluate_grounding_condition(
     vessel_draft_m: float,
     tide_height_m: float = 0.0,
     wave_height_m: float = 0.0,
+    storm_surge_m: float = 0.0,
 ) -> Tuple[bool, float, str]:
     """Evaluate whether an instantaneous sea state causes keel impact or reef grounding.
 
     Formula:
-        D_eff = water_depth_m + tide_height_m - 0.5 * wave_height_m
+        D_eff = water_depth_m + tide_height_m + storm_surge_m - 0.5 * H_s_eff
         Grounding Condition: D_eff <= vessel_draft_m
 
     Args:
@@ -162,6 +163,7 @@ def evaluate_grounding_condition(
         vessel_draft_m: Maximum vessel keel draft in meters.
         tide_height_m: Tidal elevation offset in meters relative to MSL/MLLW.
         wave_height_m: Significant wave height (H_s) in meters (accounts for wave trough plunge).
+        storm_surge_m: Coastal hurricane storm-surge and wave-setup elevation in meters.
 
     Returns:
         Tuple of:
@@ -175,7 +177,7 @@ def evaluate_grounding_condition(
         return False, float("inf"), "none"
 
     # Effective depth under depth-limited wave trough plunge (Miche / McCowan breaking cap Hs <= 0.78 * d)
-    still_water_depth = water_depth_m + tide_height_m
+    still_water_depth = water_depth_m + tide_height_m + max(0.0, float(storm_surge_m))
     if still_water_depth > 0.0:
         hs_effective = min(max(0.0, wave_height_m), 0.78 * still_water_depth)
     else:
@@ -189,7 +191,7 @@ def evaluate_grounding_condition(
     # Diagnose physical cause of grounding
     if water_depth_m <= 0.0:
         cause = "landfall"
-    elif (water_depth_m + tide_height_m) <= vessel_draft_m:
+    elif still_water_depth <= vessel_draft_m:
         cause = "shallow_shoal"
     else:
         cause = "reef_collision_wave_trough"
@@ -205,6 +207,7 @@ def check_particle_grounding(
     tide_height_m: float = 0.0,
     wave_height_m: float = 0.0,
     timestamp_s: Optional[float] = None,
+    storm_surge_m: float = 0.0,
 ) -> GroundingEvent:
     """Evaluate particle spatial coordinates against bathymetric depth to detect grounding.
 
@@ -217,6 +220,7 @@ def check_particle_grounding(
         tide_height_m: Tidal height offset in meters.
         wave_height_m: Significant wave height (H_s) in meters.
         timestamp_s: Optional simulation timestamp in seconds.
+        storm_surge_m: Coastal hurricane storm-surge & wave-setup elevation in meters.
 
     Returns:
         GroundingEvent instance.
@@ -233,6 +237,7 @@ def check_particle_grounding(
         vessel_draft_m=vessel_draft_m,
         tide_height_m=tide_height_m,
         wave_height_m=wave_height_m,
+        storm_surge_m=storm_surge_m,
     )
 
     return GroundingEvent(

@@ -24,8 +24,8 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Build zero-backend static interactive web explorer HTML bundle.")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "docs" / "explorer" / "index.html", help="Output HTML path.")
-    parser.add_argument("--missing-particles", type=int, default=140, help="Particles for unfound targets.")
-    parser.add_argument("--bench-particles", type=int, default=80, help="Particles for withheld benchmarks.")
+    parser.add_argument("--missing-particles", type=int, default=300, help="Particles for unfound targets.")
+    parser.add_argument("--bench-particles", type=int, default=300, help="Particles for withheld benchmarks.")
     args = parser.parse_args(argv)
 
     git_rev = _git_short_rev()

@@ -4,8 +4,8 @@ Provides three cross-validated modeling suites over observational NOAA and archi
   1. Top-3 physics scenario weighting and gradient-boosted/random-forest residual models
      over 6,004 NOAA GDP 24-hour ocean drifter legs (GroupKFold by drifter_id).
   2. Pre-loss historical shipwreck casualty-fate and reef-grounding classification over
-     784 archival vessels (`clean_shipwrecks.csv`).
-  3. NOAA S-57 navigation wreck hazard classification (`CATWRK`) over 4,332 charted wrecks
+     783 archival vessels (`clean_shipwrecks.csv`).
+  3. NOAA S-57 navigation wreck hazard classification (`CATWRK`) over 4,339 charted wrecks
      (`multi_source_shipwrecks.csv`).
 """
 
@@ -297,7 +297,7 @@ def run_scenario_weighting_and_ensembles(
 
 
 # =============================================================================
-# Historical Shipwreck Casualty-Fate Classifier (784 Vessels)
+# Historical Shipwreck Casualty-Fate Classifier (783 Vessels)
 # =============================================================================
 
 def run_historical_fate_classification(
@@ -466,7 +466,7 @@ def run_historical_fate_classification(
 
 
 # =============================================================================
-# NOAA S-57 Wreck Navigation Hazard Classifier (4,332 Charted Wrecks)
+# NOAA S-57 Wreck Navigation Hazard Classifier (4,339 Charted Wrecks)
 # =============================================================================
 
 def run_noaa_hazard_classification(

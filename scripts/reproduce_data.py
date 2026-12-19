@@ -33,6 +33,16 @@ ENV_FILES = (
     Path("data/raw/environmental/caribbean_reef_crests.geojson"),
     Path("data/raw/environmental/icoads_caribbean_1800_1939.npz"),
 )
+EXPANSION_ENV_FILES = (
+    Path("data/raw/environmental/caribbean_woa23_3d_stratification.nc"),
+    Path("data/raw/environmental/argo_subsurface_drift_caribbean.csv"),
+    Path("data/raw/environmental/ioos_hurricane_glider_profiles.csv"),
+    Path("data/raw/environmental/non_us_caribbean_bathymetry_tiles.npz"),
+    Path("data/raw/environmental/cliwoc21_caribbean_logbooks_1662_1855.csv"),
+    Path("data/raw/environmental/noaa_paleo_caribbean_pre1851_cyclones.csv"),
+    Path("data/raw/environmental/noaa_coops_hurricane_storm_surge.csv"),
+    Path("data/raw/environmental/noaa_gdp_hurricane_passage_drifters.csv"),
+)
 EXTERNAL_FILES = (
     Path("data/raw/external/noaa_awois_caribbean.json"),
     Path("data/raw/external/noaa_enc_wrecks_caribbean.json"),
@@ -84,6 +94,16 @@ def build_pipeline_commands(
         commands.append((
             "Fetch 1800-1939 NOAA ICOADS shipboard weather logs & warm ERA5-Wave swell caches",
             [python_exe, "scripts/fetch_icoads_and_waves.py"],
+        ))
+
+    missing_expansion = [p for p in EXPANSION_ENV_FILES if not (root / p).exists()]
+    if force or missing_expansion:
+        exp_cmd = [python_exe, "scripts/fetch_water_column_and_surge_data.py"]
+        if force:
+            exp_cmd.append("--force")
+        commands.append((
+            "Fetch WOA23 3D stratification, Argo 1000m drift, IOOS hurricane gliders, non-US DEMs, CLIWOC & storm surge",
+            exp_cmd,
         ))
 
     # 2. External public shipwreck registries

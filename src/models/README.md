@@ -1,134 +1,61 @@
-# Simulation Engines & Machine Learning Models (`src/models/`)
+# Simulation Engines & Statistical / ML Models (`src/models/`)
 
-This package contains the RK2 forward Monte Carlo particle drift simulator, land-blocked reverse-time trajectory backtracker, paired-wreck inverse verification model, bi-directional spatial closure engine, Physics-Informed Neural ODE solver, dynamic foundering survival model, convoy Graph Attention Network, post-depositional dispersal model, and hybrid physics-guided machine learning pipelines. For full derivations and benchmark tables, see [`docs/methodology.md`](../../docs/methodology.md) and [`docs/benchmarks_and_data.md`](../../docs/benchmarks_and_data.md).
+I built `src/models/` to couple forward physical particle simulation, pre-loss foundering survival modeling, paired-wreck inverse verification, coastline-blocked reverse backtracking, and leak-free residual machine learning. Full equations and validation tables live in [`docs/methodology.md`](../../docs/methodology.md) and [`docs/benchmarks_and_data.md`](../../docs/benchmarks_and_data.md).
 
 ---
 
-## 1. Bi-Directional & Closed-Loop Coupling Architecture
-
-Forward drift simulation, paired-wreck inverse verification, and downstream backtracking operate as coupled components:
+## 1. Coupled Forward + Inverse + Backward Search Architecture
 
 ```mermaid
 flowchart TD
-    subgraph PairedCal["1. Paired Found-Wreck Calibration (SPS & LKP)"]
-        FOUND["55 Calibration Wrecks from 78-Wreck Dataset<br/>(10 Benchmarks + 13 Blind Holdouts Withheld)"] --> INVFIT["Fit InverseBacktrackModel<br/>(k_windage, c_curr, deflection, beta_sub)"]
+    subgraph PairedCal["1. Paired Found-Wreck Calibration (55 Wrecks)"]
+        FOUND["78 Provenance-Verified Found Wrecks<br/>(55 Fit | 10 Benchmarks + 13 Blind Holdouts Withheld)"] --> INVFIT["Fit InverseBacktrackModel<br/>(k_windage, c_curr, deflection, beta_sub)"]
     end
 
-    subgraph ForwardLoop["2. RK2 Forward Drift & Survival"]
-        LKP["Archival LKP + Anisotropic Era Prior"] --> FWD["ForwardDriftSimulator<br/>(90m CRM + ETOPO 2022 30s + 10m Coast + HYCOM/AOML + Tides + StormTrack)"]
-        FWD --> CAND["Candidate Seafloor Grid P_fwd(x)"]
+    subgraph ForwardLoop["2. 300-Particle RK2 Forward Drift & Survival"]
+        LKP["Archival LKP + Era Navigation Ellipse"] --> FWD["ForwardDriftSimulator (N=300, dt=300s)<br/>(CUDEM/CRM/Non-US DEMs + Surge + WOA23/Argo 3D + Moving Storms)"]
+        FWD --> CAND["Forward Seafloor Density P_fwd(x)"]
     end
 
-    subgraph ClosureLoop["3. Closed-Loop Verification, Surveys & Backtrack"]
-        INVFIT --> CHECK["Closed-Loop Consistency Check<br/>P_check(LKP/SPS | x_cand, hull, env)"]
-        DEBRIS["Downstream Evidence<br/>(Debris / Lifeboat / Survivors)"] --> BWD["Land-Blocked Reverse Backtracker<br/>P_bwd(x)"]
-        CAND --> KDE["2D Gaussian KDE + Normalized Opinion Pool<br/>P_post ∝ P_fwd^(1-w) · P_check^w · P_bwd^γ · Π(1 - P_det)"]
+    subgraph ClosureLoop["3. Closed-Loop Verification, Debris Rewind & Negative Surveys"]
+        INVFIT --> CHECK["Inverse Seafloor Verification<br/>P_check(LKP/SPS | x_cand, hull, env)"]
+        DEBRIS["Downstream Surface Clue<br/>(Debris / Lifeboat / Survivors)"] --> BWD["Coastline-Blocked Reverse Backtracker<br/>P_bwd(x)"]
+        CAND --> KDE["Wet-Masked 2D Gaussian KDE<br/>P_post ∝ P_fwd^(1-w) · P_check^w · P_bwd^γ · Π(1 - P_det)"]
         CHECK --> KDE
         BWD --> KDE
-        KDE --> HPD["True 50% / 80% / 95% HPD Polygons<br/>(GeoJSON + Interactive Leaflet Atlas)"]
+        KDE --> HPD["50% / 80% / 95% HPD Search Polygons<br/>(w = 0.35, γ = 0.45)"]
     end
 ```
 
-### Roles of Inverse Backtracking
-1. **Cross-Century Calibration Transfer (`inverse_backtracker.py`)**: Fits empirical windage scaling (`k_windage = 0.0237`, `timber_sail_windage_mult = 1.0143`), current coupling (`c_curr = 0.4389`), crosswind deflection (`+10.36°`), and subsurface descent scaling (`beta_subsurface = 0.5454`) on 55 non-benchmark, non-holdout discovered wrecks (`39 SPS` + `16 LKP`) parameterized by universal above-water windage area ($A_{\text{above}}$), below-water hull area ($A_{\text{below}}$), and displacement mass.
-2. **Closed-Loop Forward Verification (`score_seafloor_grid`)**: Scores every candidate seafloor grid cell by how consistently it backtracks onto the reported archival LKP/SPS under local forcing and hull windage, providing physical constraint even when zero downstream debris was recovered.
-3. **Downstream Evidence Closure (`backtrack.py`, `bidirectional_search.py`)**: Traces independent post-loss sightings (debris, lifeboats, survivor landings) backward in time over coastline-blocked bathymetry and intersects the resulting cloud with the forward seafloor distribution via 2D Gaussian KDE.
-4. **Supervised Survival Label Extraction (`retrain_pipeline.py`)**: Traces confirmed seafloor wrecks backward through multi-depth current vectors to sample Surface Point of Sink (SPS) conditions for foundering model training.
+### Why I Combine Three Directional Checks
+1. **Forward Monte Carlo Drift (`forward_drift.py`):** Launches **`N = 300` virtual ships** at **`dt = 300 s` (`5 min`)** RK2 time steps (checking reef grounding at `2.5 min` midpoints) under time-correlated winds, currents, tides, storm surge, Stokes wave drift, hull damage, and 3D stratified sinking.
+2. **Closed-Loop Paired-Wreck Inverse Verification (`inverse_backtracker.py`):** Even when zero floating wreckage was recovered, `score_seafloor_grid` tests every candidate seafloor cell by rewinding a virtual hull back toward the surface and checking whether it lands near the reported LKP/SPS. Because forward drift and the inverse check share the same LKP and wind/current inputs, I combine them via **normalized logarithmic opinion pooling** ($P_{\text{pool}} \propto P_{\text{fwd}}^{1-w} P_{\text{check}}^{w}$ with **$w = 0.35$**), preventing artificial variance shrinkage.
+3. **Independent Downstream Backtracking (`backtrack.py`, `bidirectional_search.py`):** When survivors, lifeboats, or floating debris were sighted hours or days later, `ReverseLagrangianBacktracker` rewinds those surface clues backward through coastline-blocked winds, waves, and currents, multiplying the pooled seafloor density by $P_{\text{bwd}}^{\gamma}$ (**$\gamma = 0.45$**, tempered for sighting-time uncertainty) and applying prior negative-survey discounts $\prod (1 - P_{\text{detect}})$.
 
 ---
 
-## 2. Forward Monte Carlo Drift Engine (`forward_drift.py`)
+## 2. Core Simulation & Physics-Guided Models
 
-Propagates ensemble particle swarms using 2nd-order Runge-Kutta (RK2 midpoint) integration with sub-step reef-crossing checks under coupled stochastic forces:
-$$\vec{V}_{\text{particle}}(t) = \vec{V}_{\text{current}}(t, \mathbf{x}) + \vec{V}_{\text{tide}}(t, \mathbf{x}) + \vec{V}_{\text{Ekman,anom}}(t) + \vec{U}_{\text{Stokes}}(t, \mathbf{x}) + \vec{L}(t, \vec{U}_{10})$$
-where synoptic wind and eddy current anomalies evolve via Ornstein-Uhlenbeck autocorrelation and leeway drift $\vec{L}$ includes downwind and crosswind components with stochastic jibe tack switching:
-$$P(\text{jibe}) = 1 - e^{-\lambda_{\text{jibe}} \Delta t}$$
-
-### Crew Behavioral State Machine
-Simulates discrete maritime transitions under severe weather:
-1. **`SAILING_DAMAGED`**: Steered drift under jury rig or reduced propulsion, including tactical lee-shore clawing-off and downwind hurricane roadstead diversion (`src/modules/roadstead_network.py`).
-2. **`HEAVED_TO`**: Bow into seas; downwind leeway drops by $50\%$.
-3. **`JETTISONING_CARGO`**: Triggered when cumulative stress reaches $45\%$ of structural capacity, reducing cargo mass by $40\%$ and increasing reserve buoyancy.
-4. **`DERELICT_DEAD_DRIFT`**: Loss of steering; passive unpowered leeway drift.
-5. **`GROUNDED_ON_REEF`**: Terminal state when effective depth $D_{\text{eff}} \le Z_{\text{draft}}$.
-6. **`FOUNDERED`**: Terminal state when cumulative structural fatigue or the survival hazard breaches threshold, triggering symmetric 3D water-column descent and debris field deposition.
+* **`forward_drift.py` (`ForwardDriftSimulator`):** Integrates surface drift $\vec{V} = \vec{V}_{\text{current}} + \vec{V}_{\text{tide}} + \vec{V}_{\text{Ekman,anom}} + \vec{U}_{\text{Stokes}} + \vec{L}_{\text{wind}}$ with Poisson jibe tack switching and a six-state seamanship machine (`SAILING_DAMAGED` $\rightarrow$ `HEAVED_TO` $\rightarrow$ `JETTISONING_CARGO` $\rightarrow$ `DERELICT_DEAD_DRIFT` $\rightarrow$ `GROUNDED_ON_REEF` or `FOUNDERED`).
+* **`foundering.py` (`DynamicFounderingModel`):** Pre-loss empirical logistic hazard model with Hierarchical Bayesian partial pooling across the five hull macro-archetypes ($\kappa = 5.0$, $12\text{ h}$ storm reference window). Trained on `563` natural marine casualties (`421` train / `142` test after excluding all benchmark, blind-holdout, combat, and scuttled vessels) using strictly pre-loss wave energy and hull freeboard—never resting-site depth.
+* **`inverse_backtracker.py` (`InverseBacktrackModel`):** Calibrated on `55` found wrecks (`39 SPS` + `16 LKP`) out of `78` provenance-verified pairs (`10` historical benchmarks and `13` blind NOAA AWOIS holdouts strictly withheld). Learns `k_windage = 0.0237` (`timber_sail_windage_mult = 1.0143`), `c_curr = 0.4389`, crosswind deflection `+10.36°`, and `beta_subsurface = 0.5454`, achieving `2.46 km` median (`3.95 km` mean vs. `6.28 km` naive) Leave-One-Wreck-Out CV error, `4.90 km` (vs. `5.83 km` naive) blind transfer from 20th-century steel ships to pre-1900 wooden/iron hulls, and `1.84 km` mean backtrack error on the 13 blind AWOIS holdouts.
+* **`backtrack.py` (`ReverseLagrangianBacktracker`) & `neural_ode.py` (`PhysicsInformedNeuralODE`):** Discrete reverse-time seafloor-to-surface ascent and land-blocked surface backtracking, paired with a continuous PyTorch RK4 Physics-Informed Neural ODE check verifying kinematic consistency and hull speed ceilings along backtracked paths.
+* **`debris_field.py` & `post_depositional.py`:** Separate heavy ballast mounds from lighter downstream artifact trails and replay the `1851–2026` IBTrACS storm chronology (plus pre-1851 paleotempestology scaling) to estimate wave-orbital scour and artifact scatter ellipses.
+* **`convoy_gnn.py` (`ConvoyBreakdownGNN`):** Two-layer Graph Attention Network (`GATConv`) over the 21-node, 25-route colonial Caribbean convoy network trained on pre-2010 hurricane crossings and evaluated temporally on post-2010 storms.
 
 ---
 
-## 3. Paired-Wreck Inverse Backtracker (`inverse_backtracker.py`)
+## 3. Cross-Validated ML Suites (`hybrid_pipeline.py`, `classifiers.py`, `drift_residual.py`)
 
-Fits an interpretable physical inverse model on `data/paired_found_wrecks.json` (`78` provenance-verified wrecks: `55` calibration pairs [`39 SPS` + `16 LKP`], `10` withheld `curated_benchmark` pairs, and `13` withheld ERA5-forced NOAA AWOIS `blind_holdout` pairs, evaluating environmental forcing strictly at the anchor position):
-* **Subsurface (`SPS`) Offset Calibration**: Isolates depth-scaled vertical descent drift and reporting uncertainty (`sps_median_offset_km = 1.04 km`, `sps_sigma_base_m = 1396.7 m`).
-* **Surface Windage (`LKP`) Calibration**: Learns universal windage coefficient `k_windage = 0.0237` (`timber_sail_windage_mult = 1.0143`) scaled by $\sqrt{A_{\text{above}}/A_{\text{below}}}$ with Leave-One-Wreck-Out CV (`2.46 km` median / `3.95 km` mean vs. `6.28 km` naive zero-drift) and `1.84 km` blind holdout backtrack error across 13 withheld wrecks.
-* **Cross-Century Transfer Validation**: Trained strictly on 20th-century steel ships (`modern_20c`) and tested blind on non-benchmark pre-1900 vessels, lowering mean error from `5.83 km` to `4.90 km`.
-
----
-
-## 4. Discrete Inverse Lagrangian Backtracker (`backtrack.py`)
-
-Traces reverse trajectories from candidate seafloor sites or downstream surface sightings backward in time:
-
-1. **3D Vertical Ascent**:
-   $$\Delta \mathbf{x}_{\text{ascent}} = -(\vec{V}_{\text{deep}} + \vec{V}_{\text{glide}}) \cdot \frac{Z_{\text{depth}}}{w_{\text{term}}}$$
-   Reverses deep ocean currents and hydrodynamic hull glide from seafloor coordinates to the Surface Point of Sink (SPS) ensemble.
-2. **Coastline-Blocked Reverse Surface Drift**:
-   $$\mathbf{x}(t - \Delta t) = \mathbf{x}(t) - \vec{V}_{\text{effective}}(t) \cdot \Delta t$$
-   Evaluates moving storm tracks at reverse timestamps (`start_elapsed_hours - elapsed`) while preventing marine particles from crossing islands or landmasses (allowing stranded beach recoveries to step seaward).
-3. **Velocity Gating & Spatial Intersection (`compute_intersection`)**:
-   Bounds reverse velocities to physical hull speed ceilings and computes forward/backward spatial overlap diagnostics.
+* **Unsupervised Spatial Corridors & Casualty Regimes (`5,647` wrecks):** Haversine `DBSCAN` (`eps = 35 km`, `min_samples = 15`) isolates `11` coastal hazard corridors from `701` pelagic wrecks (`-1`); train-fitted `StandardScaler → PCA (5 PCs, 97.1% variance) → k-means (k = 5)` extracts physical casualty regimes without test leakage.
+* **Cyclone Time-Series Forecasting (`2,110` monthly IBTrACS rows):** Log-stabilized (`log1p`) additive seasonal decomposition (`1950–2014` train), ADF stationarity verification (`-13.68`, $p < 10^{-16}$), and out-of-sample `2015–2025` forecasting (`132` unseen months) comparing seasonal climatology, `ARMA(3,0,3)`, and `SARIMA(1,0,1)(1,0,1,12)` ($R^2 = 0.680$).
+* **24-Hour Ocean Drift Residuals (`6,004` NOAA GDP legs across `226` buoys, 5-fold `GroupKFold` by `drifter_id`):** Cuts unseen-buoy (`1,463` legs across `56` held-out buoys) mean 24-hour position error from `21.39 km` (zero-drift) $\rightarrow$ `10.86 km` (best single physics) $\rightarrow$ `10.77 km` (OOF `HistGradientBoosting` Top-3 scenario weighting) $\rightarrow$ `9.71 km` (polynomial `Ridge` residual, $\alpha = 2000$) $\rightarrow$ **`9.58 km`** (`RandomForest` residual) / **`9.59 km`** (`HistGradientBoosting` residual, $R^2 = 0.770$).
+* **Sounded Bathymetry Residuals (`1,109` directly sounded wrecks, `1° × 1°` spatial-block `GroupKFold`):** In-fold `PCA + k-means` regime features + polynomial `Ridge` ($\alpha = 200$) lift out-of-block sounded-depth prediction from `RMSE_log1p = 1.139` ($R^2 = -0.009$, coarse ETOPO1 alone) to **`RMSE_log1p = 0.785` ($R^2 = 0.520$)**.
+* **Casualty-Fate (`783` archival vessels) & NOAA S-57 Hazard (`4,339` charted wrecks) Classifiers:** Compares `KNN`, `LogisticRegression`, `DecisionTree`, `RandomForest`, and `HistGradientBoosting`, separating strictly pre-loss predictors (`0.794` binary reef-grounding ROC-AUC) from site-context predictors (`0.800` ROC-AUC) and achieving `0.810` OvR ROC-AUC (`0.630` Macro-F1) on 3-class navigation hazard prediction under `1° × 1°` spatial-block CV.
 
 ---
 
-## 5. Continuous Physics-Informed Neural ODE (`neural_ode.py`)
+## 4. End-to-End Localization Validation (`bidirectional_search.py`, `validation.py`)
 
-Continuous-time PyTorch RK4 trajectory solver for inverse drift reconstruction:
-
-$$\frac{d\mathbf{x}}{dt} = f_{\theta}(\mathbf{x}(t), t, \mathbf{u}(t))$$
-
-$$\mathcal{L} = \mathcal{L}_{\text{data}} + \lambda_{\text{ns}} \mathcal{L}_{\text{Navier-Stokes}} + \lambda_{\text{speed}} \mathcal{L}_{\text{speed}}$$
-
-* **$\mathcal{L}_{\text{Navier-Stokes}}$ (Dimensionless Kinematic & Smoothness Residual)**: Penalizes normalized departure from physical reverse drift $\|f_{\theta} - \vec{V}_{\text{phys,rev}}\|^2 / V_{\max}^2$ (incorporating vessel wind leeway, surface currents, and draft-averaged Stokes drift) alongside time-scaled divergence smoothness $(T_0 \nabla \cdot \vec{V})^2$.
-* **$\mathcal{L}_{\text{speed}}$ (Maximum Hull Speed Penalty)**: Penalizes speeds above $V_{\max}$ using exact forcing vector `[u_wind, v_wind, u_curr, v_curr, u_stokes, v_stokes]`.
-
----
-
-## 6. Dynamic Foundering Hazard Model (`foundering.py`)
-
-Pre-loss empirical logistic hazard model (`fit_empirical_outcomes`, with optional `coxph` mode when observed time-to-foundering durations exist) paired with Hierarchical Bayesian partial pooling across era-stratified vessel macro-archetypes ($\omega_j = \frac{n_j}{n_j + \kappa}$). Trained strictly on pre-loss sea-state energy and hull freeboard/stress (excluding scuttled/combat losses and resting-site bathymetry), converting predicted event probability over a 12-hour storm reference window to hourly hazard $\lambda(\mathbf{x}) = -\ln(1 - p_{\text{event}}(\mathbf{x})) / T_{\text{ref}}$ and step probability $1 - \exp(-\lambda \Delta t / 3600)$.
-
----
-
-## 7. Convoy Breakdown Graph Attention Network (`convoy_gnn.py`)
-
-Two-layer Graph Attention Network (`GATConv`) over offshore-routed historical Caribbean shipping corridors ([`caribbean_convoy_routes.geojson`](../../data/networks/caribbean_convoy_routes.geojson): 21 nodes, 25 routes). Uses geometric polyline midpoints for storm-distance calculations, trains on pre-2010 NOAA IBTrACS hurricane crossings combined with training-partition corridor wreck density, and evaluates out-of-sample on post-2010 IBTrACS crossings.
-
----
-
-## 8. Archaeological Debris Field & Post-Depositional Dispersal (`debris_field.py`, `post_depositional.py`)
-
-* **`debris_field.py`**: Dual-component bivariate Gaussian seafloor footprint separating an anchored primary ballast mound from an elongated downstream light-artifact scatter trail (Muckelroy, 1978).
-* **`post_depositional.py`**: Replays the full 1851–2026 NOAA IBTrACS tropical cyclone chronology within 150 km of each site (`extract_site_storm_chronology`), evaluating near-bed wave orbital velocities $u_b = \frac{\pi H_s}{T_p \sinh(kd)}$, ballast scour depth, and Shields bedload artifact saltation, exporting GeoJSON features (`initial_touchdown_site`, `ballast_mound_95_percent_contour`, `migrated_artifact_scatter_centroid`, `secondary_scatter_95_percent_contour`, `storm_driven_migration_vector`).
-
----
-
-## 9. Historical, Blind Holdout & Missing-Wreck Search (`bidirectional_search.py`, `validation.py`)
-
-Couples `ForwardDriftSimulator`, `InverseBacktrackModel`, `ReverseLagrangianBacktracker`, `PhysicsInformedNeuralODE`, and `DynamicFounderingModel` over 3-arc-second (`~90 m`) NOAA CRM + 30-arc-second NOAA ETOPO 2022 composite bathymetry, Natural Earth 10m vector coastlines, daily HYCOM / monthly NOAA AOML currents, HYCOM GLBy0.08 3D multi-depth currents, harmonic shelf tides, moving NOAA IBTrACS tracks, prior negative-survey updating, and multi-hypothesis mixtures, extracting non-rectangular 50%/80%/95% HPD contour polygons via `contourpy`:
-* **10 Documented Wrecks (1622–2015, withheld from inverse calibration)**: 90.0% 95%-containment (9/10), 80.0% 80%-containment (8/10), 40.0% 50%-containment (4/10), 81.1% mean leak-free SAR, 77.1% seafloor termination, and 9.45 km mean centroid error.
-* **13 Strictly Blind Out-of-Sample NOAA AWOIS Holdout Wrecks (`run_blind_paired_benchmark`)**: High-precision hydrographic survey pairs evaluated with zero parameter tuning, zero downstream debris clues, uniform priors, and date-specific ERA5 / ERA5-Wave winds (`1.84 km` mean inverse backtrack error vs. `1.94 km` naive).
-* **12 Self-Contained Missing-Wreck Folders (`cases/missing/<case_id>/`)**: *SS Marine Sulphur Queen* (1963), *1715 Fleet Unfound Consort*, *USS Cyclops* (1918), *USS Sea Hawk* (1919), *HMS Atalanta* (1880), *SS Sylvia L. Ossa* (1976), and six colonial/19th-century unfound losses, packaged via `scripts/build_case_packages.py` and `scripts/build_web_explorer.py` into per-case `dossier.yaml`, `README.md`, `search_contours.png`, `search_map.html`, and the 22-case zero-backend interactive web explorer `docs/explorer/index.html`.
-
----
-
-## 10. Hybrid Physics-Guided ML Pipeline (`hybrid_pipeline.py`, `classifiers.py`, `drift_residual.py`)
-
-* **Unsupervised Corridors & Regimes**: Haversine `DBSCAN` coastal corridors and `StandardScaler → PCA → k-means` physical regimes across 5,647 multi-source wrecks.
-* **Cyclone Time-Series Forecasting**: Seasonal decomposition, ADF stationarity testing, `ACF`/`PACF`, and temporal-holdout `ARMA(3,0,3)` / `SARIMA(1,0,1)(1,0,1,12)` forecasting on 2,110 monthly WMO 6-hourly `TS`/`SS` ACE observations (1950–2025).
-* **Drift & Bathymetry Residual Modeling**: Top-3 causal physics baselines paired with cross-validated `Ridge`, `LASSO`, and `Huber` residual models on 6,004 NOAA GDP drifter legs (`GroupKFold` by buoy) and 1,109 directly sounded shipwrecks evaluated under outer $1^\circ \times 1^\circ$ spatial-block cross-validation without raw coordinates or post-survey `CATWRK` features.
-* **Scenario Weighting & Casualty Classifiers**: Inner-CV calibrated Top-3 scenario rankers, tree-ensemble drift residuals ($R^2 = 0.770$, `9.58–9.59 km` mean error), dual strictly-pre-loss (`0.794` reef ROC-AUC) vs. site-context (`0.800` reef ROC-AUC) casualty-fate classification (`783` vessels), and spatial-block physical-feature NOAA S-57 hazard classification (`4,339` charted wrecks, ROC-AUC `0.810`).
-
----
-
-## 11. Supervised Retraining Pipeline (`retrain_pipeline.py`)
-
-Retrains `DynamicFounderingModel` (strictly pre-loss monotone empirical outcome mode, saved as pure UTF-8 JSON `foundering_model.json`), `ConvoyBreakdownGNN` (`convoy_gnn.pt`), `DriftResidualCorrector` (`drift_residual_model.json`), and `InverseBacktrackModel` (`inverse_backtracker_model.json`) on the 563 non-benchmark natural marine casualties (`421` train / `142` test after excluding benchmark, holdout, scuttled, and combat losses), 6,004 NOAA GDP drift pairs, and 78 provenance-verified paired found wrecks (55 calibration + 10 withheld benchmarks + 13 withheld blind holdouts), saving checkpoints and out-of-sample blind localization metrics to `data/processed/`.
+* **10 Withheld Historical Shipwrecks (1622–2015, `N = 300` particles):** **`10/10` (`100.0%`)** inside the 95% HPD contour, **`9/10` (`90.0%`)** inside the 80% contour, **`6/10` (`60.0%`)** inside the 50% contour, **`81.3%`** mean Search Area Reduction, and **`8.43 km` mean / `7.87 km` median** peak localization error.
+* **13 Strictly Blind NOAA AWOIS Survey Holdouts:** **`13/13` (`100.0%`)** 95% containment and **`1.98 km` mean / `1.09 km` median** peak localization error (`1.84 km` inverse backtrack error) under date-specific ERA5 winds with zero downstream debris clues.

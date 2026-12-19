@@ -11,8 +11,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from functools import lru_cache
 import math
-from typing import List, Optional, Tuple
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
+
+from src.modules.data_loaders import resolve_data_path
+
+DEFAULT_PALEO_CYCLONE_CSV = "data/raw/environmental/noaa_paleo_caribbean_pre1851_cyclones.csv"
 
 
 class ChronologicalEra(str, Enum):
@@ -184,6 +193,48 @@ def calibration_fix_precision_weight(year: int, anchor_type: str) -> float:
     return round(w, 3)
 
 
+@lru_cache(maxsize=2)
+def _load_paleo_cyclone_activity_map(
+    csv_path: str | Path = DEFAULT_PALEO_CYCLONE_CSV,
+) -> Dict[int, float]:
+    """Build 21-year smoothed Caribbean tropical cyclone activity ratio from NOAA Paleo Study 20105."""
+    resolved = resolve_data_path(csv_path)
+    if not resolved.exists():
+        return {}
+    df = pd.read_csv(resolved)
+    if "year" not in df.columns or "shipwrecks" not in df.columns:
+        return {}
+    sub = df.dropna(subset=["year", "shipwrecks"]).sort_values("year").copy()
+    if sub.empty:
+        return {}
+    sub["year_i"] = sub["year"].astype(int)
+    # Normalize 21-year centered rolling shipwreck-proxy rate against 1720-1825 post-Maunder reference
+    sub["roll21"] = sub["shipwrecks"].rolling(window=21, min_periods=5, center=True).mean()
+    ref_slice = sub[(sub["year_i"] >= 1720) & (sub["year_i"] <= 1825)]["roll21"].dropna()
+    ref_mean = float(ref_slice.mean()) if not ref_slice.empty else float(sub["roll21"].mean())
+    ref_mean = max(0.25, ref_mean)
+    out: Dict[int, float] = {}
+    for row in sub.itertuples(index=False):
+        if np.isfinite(row.roll21):
+            ratio = float(np.clip(0.85 + 0.15 * (float(row.roll21) / ref_mean), 0.78, 1.18))
+            out[int(row.year_i)] = round(ratio, 4)
+    return out
+
+
+def paleo_caribbean_cyclone_activity_index(year: Optional[int]) -> float:
+    """Return empirical multi-decadal Caribbean cyclone activity multiplier from Trouet et al. (2016)."""
+    if year is None or int(year) >= 1851:
+        return 1.0
+    table = _load_paleo_cyclone_activity_map()
+    if not table:
+        return 0.88 if 1645 <= int(year) <= 1715 else 1.0
+    yr = int(year)
+    if yr in table:
+        return table[yr]
+    nearest_y = min(table.keys(), key=lambda k: abs(k - yr))
+    return table[nearest_y] if abs(nearest_y - yr) <= 25 else 1.0
+
+
 @dataclass(frozen=True)
 class EraSearchContext:
     """Resolved two-axis search context combining chronological era and paleoclimate modifiers."""
@@ -195,6 +246,7 @@ class EraSearchContext:
     use_daily_eddy_currents: bool
     use_meander_ensemble: bool
     use_subdaily_reanalysis_winds: bool
+    paleo_cyclone_activity_index: float = 1.0
 
     @classmethod
     def from_year_and_location(
@@ -213,6 +265,7 @@ class EraSearchContext:
             if enable_paleoclimate
             else 1.0
         )
+        act_idx = paleo_caribbean_cyclone_activity_index(year) if enable_paleoclimate else 1.0
         return cls(
             year=year,
             era=era,
@@ -221,4 +274,5 @@ class EraSearchContext:
             use_daily_eddy_currents=(year is not None and year >= 1993),
             use_meander_ensemble=(year is None or year < 1993),
             use_subdaily_reanalysis_winds=(year is not None and year >= 1836),
+            paleo_cyclone_activity_index=act_idx,
         )

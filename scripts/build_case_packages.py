@@ -558,7 +558,7 @@ def main(argv: list[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Build self-contained missing-shipwreck folders under cases/missing/.")
-    parser.add_argument("--particles", type=int, default=140, help="Monte Carlo particle count per search case.")
+    parser.add_argument("--particles", type=int, default=300, help="Monte Carlo particle count per search case.")
     parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed.")
     args = parser.parse_args(argv)
 

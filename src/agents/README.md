@@ -1,51 +1,38 @@
-# Archival Intelligence, LLM Parsers & Quality Judges (`src/ingest/` & `src/agents/`)
+# Archival Text Extraction & Verification Re-Exports (`src/agents/`)
 
-Canonical implementations of structured archival extraction (`parser.py`), Kev/Jev and physical-rule verification (`judge.py`), extraction schemas (`schemas.py`), and epistemic uncertainty prior calibration (`epistemic.py`) live in `src/ingest/` alongside `dossier.py` and `archival_intake.py`. The `src/agents/` package preserves backward-compatible re-exports of these symbols.
+I consolidated the canonical implementations of archival text parsing (`parser.py`), extraction verification (`judge.py`), schemas (`schemas.py`), and navigation uncertainty priors (`epistemic.py`) inside [`src/ingest/`](../ingest/README.md) alongside `dossier.py` and `archival_intake.py`. I keep `src/agents/` as a lightweight compatibility shim that re-exports those classes and helpers for older scripts and tests.
 
 ---
 
-## 1. Dual-Model Extraction & Verification Architecture
+## 1. Two-Stage Extraction & Verification Workflow
 
-Generative extraction connects to any OpenAI-compatible LLM endpoint (such as local `llama-server`, `vLLM`, or `Ollama`) paired with a lightweight discriminative verification judge (`jaredpalmer/kev-0.8b`) and deterministic heuristic fallbacks:
+When drafting a new case dossier from raw historical prose (`scripts/run_search.py --draft-text` or `--draft-url`), I separate extraction from verification—and provide a deterministic local fallback when no local LLM server is running:
 
 ```mermaid
 flowchart TD
-    RAW["Raw Archival Text<br/>(Voyage logs, colonial dispatches, casualty records)"] --> LLM["1. Generative Extraction Engine<br/>(OpenAI-Compatible LLM Endpoint)<br/>• Resolves narrative ship descriptions<br/>• Extracts structured JSON attributes"]
-
-    LLM --> JSON["Extracted Structured Record<br/>(mast_count, rig_type, draft, tonnage)"]
-
-    RAW --> KEV["2. Kev System-One Quality Judge<br/>(jaredpalmer/kev-0.8b)<br/>• Non-autoregressive discriminative head (15–30 ms)<br/>• Lightweight (~1.6 GB FP16 / ~600 MB 4-bit)"]
-    JSON --> KEV
-
-    KEV --> VERDICT{"Judge Decisions:<br/>• Noul: Grounding / hallucination check<br/>• Choice: Credibility Tier [1, 2, 3]<br/>• Score: Extraction confidence"}
-
-    VERDICT -- "High Confidence (>= 0.85)" --> ENGINE["Pass to Simulation Engine"]
-    VERDICT -- "Uncertain" --> REVIEW["Flag for Manual Review"]
+    RAW["Raw Archival Narrative<br/>(Logs, colonial dispatches, casualty boards)"] --> LLM["1. Structured Extractor (parser.py)<br/>(Local OpenAI-compatible LLM or regex rules)<br/>Extracts hull dimensions, rig, year, LKP"]
+    LLM --> JSON["Candidate VesselExtractionRecord"]
+    RAW --> JUDGE["2. Grounding & Consistency Judge (judge.py)<br/>(Kev/Jev /systemone head or physical rule checks)"]
+    JSON --> JUDGE
+    JUDGE --> VERDICT{"Numbers grounded in text?<br/>Rig & hull physically consistent?"}
+    VERDICT -- "Pass" --> PRIOR["Assign Tier 1–3 EpistemicPrior<br/>& Draft YAML Dossier"]
+    VERDICT -- "Flagged" --> REVIEW["Mark Fields for Human Audit"]
 ```
 
 ---
 
-## 2. Kev / Jev System-One Decision Protocol (`judge.py`)
+## 2. Navigation Credibility Tiers (`epistemic.py`)
 
-**Kev** (open-source on Hugging Face) and **Jev** (TypeSafe AI) provide non-autoregressive discriminative classification over extracted records:
-* **`Noul` (Boolean)**: Checks whether extracted numeric attributes (tonnage, mast count, coordinates) are grounded in the source text.
-* **`Choice`**: Assigns archival provenance to credibility tiers with calibrated probability distributions.
-* **Offline Heuristic Fallback**: When no remote endpoint is configured, deterministic keyword and numeric-grounding rules execute locally.
+Historical accounts differ sharply in positional precision. I map archival source quality to baseline $1\sigma$ spatial and timing priors (further stretched east–west for pre-chronometer dead reckoning via `build_era_anisotropic_prior`):
 
----
-
-## 3. Epistemic Uncertainty Prior Calibration (`epistemic.py`)
-
-Historical accounts vary widely in positional accuracy. The epistemic calibrator maps provenance tier to the initial spatial covariance $\mathbf{\Sigma}_0$ and temporal variance $\sigma_t^2$ used to seed Monte Carlo particle swarms:
-
-| Credibility Tier | Provenance Type | Spatial Radius ($1\sigma$) | Temporal Uncertainty ($1\sigma$) | Rationale |
-| :--- | :--- | :--- | :--- | :--- |
-| **Tier 1** | Eyewitness Captain's Journal | $2.0\text{ nmi}$ ($\approx 3.7\text{ km}$) | $1.0\text{ hr}$ | Direct observation of loss location |
-| **Tier 2** | Escort Convoy Sighting | $8.0\text{ nmi}$ ($\approx 14.8\text{ km}$) | $6.0\text{ hrs}$ | Sighted by companion ship before separation |
-| **Tier 3** | Retrospective Colonial Inquest | $30.0\text{ nmi}$ ($\approx 55.6\text{ km}$) | $48.0\text{ hrs}$ | Third-party account recorded after the event |
+| Credibility Tier | Source Type | Spatial $1\sigma$ | Timing $1\sigma$ | Reasoning |
+| :--- | :--- | :---: | :---: | :--- |
+| **Tier 1** | Eyewitness logbook, radar/GPS fix, or hydrographic survey | `2.0 nmi` (`3.7 km`) | `1.0 h` | Direct instrument or visual bearing at the time of casualty |
+| **Tier 2** | Companion convoy ship sighting or coastal landmark bearing | `8.0 nmi` (`14.8 km`) | `6.0 h` | Observed shortly before storm separation |
+| **Tier 3** | Retrospective colonial inquest or overdue voyage projection | `30.0 nmi` (`55.6 km`) | `48.0 h` | Reconstructed days or weeks later from last port departure |
 
 ---
 
-## 4. Endpoint Configuration
+## 3. Optional Local LLM Endpoint Configuration
 
-Extraction clients (`parser.py`, `judge.py`) target OpenAI-compatible HTTP endpoints (`/v1/chat/completions` and `/v1/systemone`) configured via `LLM_HOST_URL` in `.env` (for example `http://localhost:8080/v1` for `llama-server`, `http://localhost:8000/v1` for `vLLM`, or `http://localhost:11434/v1` for `Ollama`).
+By default, all runtime searches and tests execute 100% offline using deterministic YAML dossiers and heuristic parsers. To point optional dossier drafting at a local model server (`llama-server`, `vLLM`, or `Ollama`), set `LLM_HOST_URL` in `.env` (for example `http://localhost:8080/v1`).

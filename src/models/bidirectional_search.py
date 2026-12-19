@@ -77,6 +77,7 @@ from src.modules.reanalysis import (
 )
 from src.modules.stokes import compute_depth_averaged_stokes_drift
 from src.modules.tides import compute_tidal_epoch_hours
+from src.modules.water_column import get_cached_argo_grid, get_cached_woa23_grid
 from src.modules.wind import wind_speed_and_direction
 from src.profiles.vessel_class import VesselProfile
 from src.utils.geo import (
@@ -1028,7 +1029,7 @@ class BiDirectionalSearchEngine:
 
     def __init__(
         self,
-        num_particles: int = 80,
+        num_particles: int = 300,
         dt_seconds: float = 300.0,
         use_real_etopo: bool = True,
         use_real_ibtracs: bool = True,
@@ -1036,6 +1037,7 @@ class BiDirectionalSearchEngine:
         use_survival_model: bool = True,
         use_drift_residual: bool = False,
         use_inverse_check: bool = True,
+        inverse_check_weight: float = 0.35,
         enable_tides: bool = True,
         enable_paleoclimate: bool = True,
         use_daily_eddy_currents: bool = True,
@@ -1056,6 +1058,7 @@ class BiDirectionalSearchEngine:
         self.use_survival_model = use_survival_model
         self.use_drift_residual = use_drift_residual
         self.use_inverse_check = use_inverse_check
+        self.inverse_check_weight = float(inverse_check_weight)
         self.enable_tides = enable_tides
         self.enable_paleoclimate = enable_paleoclimate
         self.use_daily_eddy_currents = use_daily_eddy_currents
@@ -1293,6 +1296,8 @@ class BiDirectionalSearchEngine:
 
         coast_mask = get_cached_coastline_mask() if self.use_real_etopo else None
         hycom_3d = get_cached_hycom_3d_grid() if self.use_real_currents else None
+        woa23_grid = get_cached_woa23_grid() if self.use_real_currents else None
+        argo_grid = get_cached_argo_grid() if self.use_real_currents else None
 
         # Resolve Two-Axis Chronological Era & Paleoclimate Context
         is_observed_ibtracs = storm_source.startswith("noaa_ibtracs")
@@ -1401,6 +1406,8 @@ class BiDirectionalSearchEngine:
             enable_paleoclimate=self.enable_paleoclimate,
             enable_meander_ensemble=use_meander,
             subdaily_wind_series=subdaily_series,
+            stratification_grid=woa23_grid,
+            argo_subsurface_grid=argo_grid,
         )
 
         # 2. Forward Monte Carlo Drift Simulation (supports single primary LKP or weighted multi-hypothesis mixture)
@@ -1651,12 +1658,20 @@ class BiDirectionalSearchEngine:
                             )
                         return env.deep_current_u_m_s, env.deep_current_v_m_s
 
+                    pyc_bwd = env.sample_pycnocline_depth(la, lo)
+                    dens_bwd_fn = (
+                        (lambda z_m, la0=la, lo0=lo: env.sample_seawater_density(la0, lo0, z_m))
+                        if env.stratification_grid is not None
+                        else None
+                    )
                     dx_d, dy_d, _, _ = simulate_3d_descent(
                         sps_x_m=0.0,
                         sps_y_m=0.0,
                         seafloor_depth_m=local_d,
                         profile=profile,
                         current_field_fn=_bwd_desc_curr,
+                        density_profile_fn=dens_bwd_fn,
+                        pycnocline_depth_m=pyc_bwd,
                     )
                     dla, dlo = meters_to_lat_lon_offsets(dx_d, dy_d, la)
                     bwd_seafloor_lats.append(la + dla)
@@ -1734,13 +1749,19 @@ class BiDirectionalSearchEngine:
         if bathy_src is not None or coast_mask is not None:
             def marine_mask_fn(glat: np.ndarray, glon: np.ndarray) -> np.ndarray:
                 m = np.ones((len(glat), len(glon)), dtype=bool)
+                has_mtile = hasattr(bathy_src, "matching_tile")
                 for ri_m, la_m in enumerate(glat):
                     la_f = float(la_m)
                     for ci_m, lo_m in enumerate(glon):
                         lo_f = float(lo_m)
-                        if coast_mask is not None and coast_mask.is_land(la_f, lo_f):
+                        d_m = float(env.sample_water_depth(la_f, lo_f)) if bathy_src is not None else 10.0
+                        mt = bathy_src.matching_tile(la_f, lo_f) if has_mtile else None  # type: ignore[union-attr]
+                        if mt is not None and getattr(mt, "resolution_tag", "") == "noaa_cudem_10m":
+                            if d_m <= 0.0:
+                                m[ri_m, ci_m] = False
+                        elif coast_mask is not None and coast_mask.is_land(la_f, lo_f):
                             m[ri_m, ci_m] = False
-                        elif bathy_src is not None and float(env.sample_water_depth(la_f, lo_f)) <= -1.0:
+                        elif bathy_src is not None and d_m <= -1.0:
                             m[ri_m, ci_m] = False
                 return m
 
@@ -1753,7 +1774,7 @@ class BiDirectionalSearchEngine:
             true_lon=ground_truth_lon,
             rng_seed=rng_seed + 202,
             inverse_check_fn=inv_check_fn,
-            inverse_check_weight=0.35,
+            inverse_check_weight=self.inverse_check_weight,
             negative_surveys=negative_surveys,
             marine_mask_fn=marine_mask_fn,
         )

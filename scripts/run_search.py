@@ -61,7 +61,7 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--offline", action="store_true", help="Disable live ERA5/20CRv3 reanalysis network calls during dossier drafting.")
     p.add_argument("--save-dossier", type=str, default=None, help="Output YAML path for a drafted dossier.")
     p.add_argument("--run", action="store_true", help="Also execute simulation immediately after drafting a dossier.")
-    p.add_argument("--particles", type=int, default=80, help="Monte Carlo ensemble size per case (default: 80).")
+    p.add_argument("--particles", type=int, default=300, help="Monte Carlo ensemble size per case (default: 300).")
     p.add_argument("--seed", type=int, default=42, help="Random seed (default: 42).")
     p.add_argument("--no-inverse-check", action="store_true", help="Disable paired-wreck inverse verification check.")
     p.add_argument("--no-tides", action="store_true", help="Disable harmonic tidal elevation and shelf current forcing.")

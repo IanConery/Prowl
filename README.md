@@ -1,10 +1,12 @@
 # Stochastic Marine Drift (SMD)
 
-**Stochastic Marine Drift (SMD)** is an open-source ocean physics and machine learning toolkit for reconstructing how disabled ships drift, founder, and settle on the seafloor—and for narrowing down where to search for lost historical shipwrecks.
+I built **Stochastic Marine Drift (SMD)** to reconstruct how crippled ships drift, sink, and come to rest on the seafloor—and to narrow down where to search for unlocated historical shipwrecks using ocean physics and machine learning.
 
-Built and validated across the Caribbean, Gulf of Mexico, and Western Atlantic (and adaptable to any ocean basin by swapping regional depth and weather grids), SMD turns uncertain historical records into ranked seafloor search zones, debris-field estimates, GeoJSON survey polygons, and standalone interactive HTML maps.
+Built and tested across the Caribbean, Gulf of Mexico, and Western Atlantic (and adaptable to any ocean basin by swapping regional depth and weather grids), my engine turns uncertain archival logs and distress reports into ranked seafloor search polygons, storm-scatter estimates, GeoJSON survey files, and standalone interactive HTML maps.
 
-> **Live Interactive Shipwreck & Storm Explorer:** [**ianconery.github.io/stochastic-marine-drift**](https://ianconery.github.io/stochastic-marine-drift/) — Explore all 12 unfound shipwreck projections and 10 historical validation benchmarks directly in your browser with animated storm-track & drift replay, ocean bathymetry basemaps, negative-survey simulation, and forensic case notes (no installation required).
+* **Live Interactive Shipwreck & Storm Explorer:** [**ianconery.github.io/stochastic-marine-drift**](https://ianconery.github.io/stochastic-marine-drift/) *(local copy: [`docs/explorer/index.html`](docs/explorer/index.html))* — Explore all 12 unfound shipwreck projections and 10 historical benchmarks in your browser with hour-by-hour storm and drift playback, an on-map visual legend, ocean depth basemaps, and negative-survey testing (no install required).
+* **New to nautical, oceanography, or ML terms?** Read my [**Plain-English Domain Primer & Glossary**](docs/domain_primer_and_glossary.md) first—it translates every concept in the project into everyday language.
+* **Want to run searches, tests, or rebuild notebooks?** Follow the step-by-step [**Technical Runbook**](docs/runbook.md).
 
 <p align="center">
   <img src="docs/assets/herman_moll_1732_caribbean.jpg" alt="Herman Moll 1732 Map of the West Indies, Trade Winds, and Galleon Routes" width="100%"/>
@@ -14,244 +16,159 @@ Built and validated across the Caribbean, Gulf of Mexico, and Western Atlantic (
 
 ---
 
-## Why Finding Historical Shipwrecks Is Hard
+## Why Finding Lost Shipwrecks Is Hard
 
-When a ship disappeared in the 17th, 18th, or 19th century—or lost power inside a modern hurricane—records rarely give exact sinking coordinates:
+When a ship vanished in a 17th-century hurricane—or lost propulsion during a modern storm—the last recorded coordinate is almost never where the hull rests on the seabed:
 
-1. **Uncertain Starting Positions**: Colonial logbooks, survivor testimonies, and distress calls rely on dead reckoning under overcast skies—especially before marine chronometers (~1780), when celestial latitude was fairly tight while dead-reckoning longitude stretched tens of miles east–west—often leaving thousands of square kilometers of open water to search.
-2. **Surface Drift & Seamanship Before Sinking**: A dismasted galleon or disabled steamer does not sink where trouble starts. Before losing steerage, crews try to claw off dangerous lee shores or bear away toward sheltered hurricane roadsteads; once overwhelmed, high upper decks and rigging act like a sail ("windage") while deep keels catch ocean currents, tides, and storm waves for hours—with freeboard shrinking, masts snapping, or bow anchors dragging across shallow approaches—before the hull grounds on a reef or floods and sinks.
-3. **Underwater Drift in Deep Water**: In water 1,000 to 5,000 meters deep, a heavy ship takes 10 to 25 minutes to reach the bottom, gliding laterally (or breaking into bow and stern sections) and riding subsurface eddy currents hundreds of meters—or several kilometers—away from where it left the surface.
-4. **Centuries of Seafloor Storm Scatter & Changing Sea Levels**: In shallow water, heavy ballast stones and cannons anchor near the initial impact point, while passing hurricanes over the next several centuries push lighter hull timbers and artifacts across the seabed—and sea levels 250–400 years ago sat roughly 30 to 40 centimeters lower across shallow coral flats than today.
+1. **Uncertain Starting Positions:** Pre-GPS navigation relied on sun or star sights for north–south latitude and compass-and-speed guesswork (*dead reckoning*) for east–west longitude. Under overcast storm skies—especially before marine chronometers (~1780)—starting uncertainty easily spans thousands of square kilometers.
+2. **Hours of Surface Drift Before Sinking:** A dismasted galleon or disabled freighter does not sink the instant trouble starts. High upper decks and rigging catch storm winds (*windage*), rolling waves shove the hull forward (*Stokes drift*), and ocean boundary currents like the Florida Current or Gulf Stream carry it sideways at 2 to 4 knots. Along the way, hurricane storm surge can lift a ship over outer sandbars, masts snap, or water floods the hold until the vessel either grounds on a shallow reef or sinks in open water.
+3. **Sideways Drift While Falling Through Deep Water:** In ocean basins `1,000 to 5,000 meters` deep, a flooded ship takes `15 to 45 minutes` to reach the bottom. As it falls through layered subsurface currents and density boundaries, an elongated hull glides laterally—landing hundreds of meters to several kilometers away from where it slipped beneath the surface.
+4. **Centuries of Seafloor Storm Scatter & Sea-Level Change:** In shallow water, heavy ballast stones and iron cannon stay anchored near the initial wreck site while passing hurricanes push lighter timbers and artifacts across the seabed—and sea levels 300 to 400 years ago sat roughly `35 to 40 cm` lower across shallow coral flats than today.
 
 ---
 
-## How Forward and Backward Search Work Together
+## How My Forward and Backward Search Engines Work Together
 
-Instead of relying on a single simulation direction, SMD approaches shipwreck localization the way you verify a math problem—working the physics **forward** from where the vessel was last seen and **backward** from downstream clues and seafloor physics, keeping only the region where both directions agree.
+Simulating drift in only one direction leaves wide uncertainty fans. Instead, I bracket the resting site from **both ends of the timeline**—the way Coast Guard search planners narrow down a lost boat's location by projecting where wind and currents push it *forward* from its last radio call while tracing *backward* from floating debris found days later, focusing survey ships where both tracks overlap.
 
 <p align="center">
   <img src="docs/assets/forward_backward_explainer.png" alt="Forward Drift, Backward Cross-Checking, and Combined Search Contours on Nuestra Senora de Atocha (1622)" width="100%"/>
 </p>
 
-1. **Forward Search (From Last Known Position to the Seafloor)**:
-   Starting from the vessel's Last Known Position (widened according to how reliable the historical source is), the simulator releases an ensemble of virtual vessels into historical winds, moving hurricane wind fields, surface currents, shelf tides, and storm waves. Each virtual hull responds according to its physical dimensions—above-water sail/hull area, underwater keel area, draft, and weight—until it either strikes a shallow reef on high-resolution seafloor charts or floods and descends through 3D deep-ocean currents to the seabed.
-2. **Backward Search & Inverse Cross-Checking**:
-   * **Rewinding Downstream Clues**: When survivors, lifeboats, or floating wreckage were spotted hours or days later, a reverse-time particle model rewinds those sightings backward against the winds, waves, and currents (respecting coastlines and islands) to estimate where the wreckage entered the water.
-   * **Closed-Loop Seafloor Verification**: Even when no floating debris was ever recovered, an inverse model trained on discovered shipwrecks tests every candidate square of seafloor backward in time—checking whether a ship resting at that depth and location would rewind cleanly back to the reported distress position under the storm's winds and currents.
-3. **Combined Search Zones, Prior Surveys & Debris Field**:
-   Combining the forward and backward probability maps—and discounting boxes already swept clean by prior sonar or magnetometer surveys—produces nested **50%, 80%, and 95% search zones** (the smallest seafloor areas containing 50%, 80%, and 95% of the total probability), a single highest-probability **Predicted Resting Place**, and an estimated **storm-scatter debris ellipse** showing which way subsequent hurricanes would push lighter artifacts.
-
-> **Looking for the fluid-mechanics equations and statistical derivations?**
-> All governing equations, hull windage ratios, 3D descent integrals, neural ODE regularizers, and cross-validation details are documented in [**docs/methodology.md**](docs/methodology.md) and [**docs/benchmarks_and_data.md**](docs/benchmarks_and_data.md).
+1. **Forward Simulation (From Last Known Position to the Seafloor):**
+   Starting from the ship's Last Known Position (widened to match the reliability of the historical record), I launch **300 virtual ships** in 5-minute physics steps through historical storm winds, moving hurricane wind fields, ocean currents, astronomical tides, coastal storm surge, and storm waves. Each virtual ship responds according to its physical hull geometry—above-water wind area, underwater keel area, draft, and weight—until it either strikes a shallow reef/sandbar on high-resolution seafloor charts (`10 m` to `450 m` coastal grids) or floods and sinks through 3D layered deep-ocean currents to the bottom.
+2. **Backward Tracking & Inverse Cross-Checking:**
+   * **Rewinding Floating Clues:** Whenever survivors, lifeboats, or floating wreckage were spotted hours or days later, my reverse-time tracker rewinds those sightings backward against the winds, waves, and currents (blocked from crossing islands and coastlines) to map where the debris entered the water.
+   * **Closed-Loop Seafloor Verification:** Even when zero floating wreckage was ever found, an inverse model that I calibrated on 55 discovered shipwrecks tests every candidate square of seafloor in reverse—checking whether a ship resting at that depth and coordinate could plausibly rewind back to the reported distress position under that storm's winds and currents.
+3. **Ranked Search Zones, Prior Surveys & Debris Scatter:**
+   Combining the forward and backward probability maps—and discounting boxes already swept empty by prior sonar or magnetometer surveys—yields nested **50%, 80%, and 95% search zones** (the smallest seafloor polygons holding 50%, 80%, and 95% of the total probability), a single highest-probability **Predicted Peak**, and an estimated **storm-scatter ellipse** showing where later hurricanes would push lighter artifacts.
 
 ---
 
 ## Predicted Wreck Sites vs. Historical Discovery Expeditions
 
-To test whether the model meaningfully improves upon real-world search areas without "peeking" at the answers, I withheld 10 well-documented shipwrecks (spanning 1622 to 2015 and depths from 4 meters to 4,694 meters) from all model calibration and ran the search engine blind using only pre-discovery historical information.
+To verify that my model narrows real search areas without peeking at the answers, I held out **10 well-documented shipwrecks** (1622–2015, spanning `4 m` surf bars to `4,694 m` abyssal plains) from all model fitting and ran the search engine blind using only pre-discovery information.
 
-The figure below compares four elements on real seafloor bathymetry: **(1) the actual seafloor wreck site**, **(2) my model's predicted resting place**, **(3) my 50%/80%/95% search zones**, and **(4) the historical search zone surveyed when each wreck was pursued or discovered**.
+The chart below compares **(1) the confirmed seafloor wreck site**, **(2) my predicted peak resting place**, **(3) my 50%/80%/95% search zones**, and **(4) the historical survey area searched when each wreck was pursued or found**.
 
 <p align="center">
   <img src="docs/assets/historical_vs_model_search.png" alt="Comparison of Actual Wreck Sites, Predicted Resting Places, Model Search Zones, and Historical Discovery Expedition Grids" width="100%"/>
 </p>
 
-| Shipwreck | Depth | Historical Expedition / Prior Search Zone | My 95% Search Zone | My 50% Core Zone | Peak Prediction Error | Takeaway |
+| Shipwreck | Depth | Historical Expedition / Prior Search Zone | My 95% Search Zone | My 50% Core Zone | Peak Distance Error | Result |
 | :--- | :---: | :--- | :---: | :---: | :---: | :--- |
-| ***SS Central America* (1857)** | `2,200 m` | `~3,626 km²` (`1,400 sq mi`) 1986 side-scan sonar survey box (Columbus-America expedition) | **`1,095 km²`** | **`~270 km²`** | **`10.81 km`** | **3.3× smaller** than the 1986 sonar grid; actual wreck lies inside my 80% & 95% search zones |
-| ***Nuestra Señora de Atocha* (1622)** | `17 m` | `~610 km²` Marquesas / Quicksands salvage corridor searched from 1970–1985 (after earlier searches 100+ km east) | **`702 km²`** | **`~170 km²`** | **`3.58 km`** | Using `~90 m` Marquesas reef bathymetry, lands `3.58 km` from the primary ballast mound (inside my 50% core) and captures the Hawk Channel storm-scatter trail |
-| ***El Cazador* (1784)** | `88 m` | `15,560 km²` (`38 nmi`) open-Gulf winter *Norte* dead-reckoning zone; unfound by 1784 Spanish searches, snagged by a trawler in 1993 | **`5,398 km²`** | **`~1,350 km²`** | **`23.44 km`** | Using strictly pre-discovery winter *Norte* priors (zero post-1993 clues), cuts the open-shelf search area by **`65.3%`** and places the wreck inside my 80% & 95% zones |
-| ***SS El Faro* (2015)** | `4,694 m` | `~343 km²` (`100 sq nmi`) USNS *Apache* sonar box guided by modern minute-by-minute satellite GPS fixes (`6,735 km²` archival-equivalent circle) | **`1,022 km²`** | **`~245 km²`** | **`14.77 km`** | Using daily 3D HYCOM eddy currents with pre-discovery `3.5 nmi` SAT-C uncertainty, contains the abyssal wreck inside my 95% corridor (`-84.8%` area) |
+| ***SS Central America* (1857)** | `2,200 m` | `~3,626 km²` (`1,400 sq mi`) 1986 side-scan sonar grid (Columbus-America expedition) | **`1,040 km²`** | **`243 km²`** | **`10.36 km`** | **3.5× smaller** than the 1986 sonar grid; confirmed wreck sits inside my 80% & 95% zones |
+| ***Nuestra Señora de Atocha* (1622)** | `17 m` | `~610 km²` Marquesas / Quicksands corridor searched 1970–1985 (after years searching 100+ km east) | **`585 km²`** | **`132 km²`** | **`1.83 km`** | Lands **`1.83 km`** from the primary ballast mound (inside my 50% core) and aligns with the Hawk Channel storm-scatter trail |
+| ***El Cazador* (1784)** | `88 m` | `15,560 km²` (`38 nmi`) open-Gulf winter *Norte* dead-reckoning circle; unfound until a trawler snagged it in 1993 | **`5,618 km²`** | **`1,281 km²`** | **`23.09 km`** | Cuts the open-Gulf search zone by **`63.9%`** using only pre-discovery 1784 priors and captures the wreck inside my 80% & 95% zones |
+| ***SS El Faro* (2015)** | `4,694 m` | `~343 km²` (`100 sq nmi`) USNS *Apache* sonar box guided by modern minute-by-minute GPS (`6,735 km²` archival-equivalent circle) | **`911 km²`** | **`216 km²`** | **`14.37 km`** | Driven by daily 3D HYCOM currents, Bahamas `15s` bathymetry, and 102-level seawater density; holds the `4,694 m` wreck inside my 95% corridor (`-86.5%` area) |
 
 ---
 
-## Backward Modeling: Reconstructing Surface Sinking Coordinates (SPS)
+## Why I Calibrate a Backward Model on Found Shipwrecks
 
-Why train a backward model on wrecks that have already been found?
-
-Modern 20th- and 21st-century shipwrecks often have **both** a confirmed hydrographic sonar position on the seafloor **and** a documented **Surface Point of Sink (SPS)** or distress **Last Known Position (LKP)** recorded by Coast Guard or naval logs, along with known vessel blueprints and historical weather reanalysis. By expressing every ship through universal physical traits—how large a "sail" its hull and rigging present above the waterline ($\sqrt{A_{\text{above}} / A_{\text{below}}}$) and its displacement weight—drift relationships learned on modern wrecks transfer directly to 17th–19th century wooden sailing vessels.
+Modern 20th- and 21st-century shipwrecks often have **both** a surveyed sonar coordinate on the seafloor **and** a documented surface sinking fix (**SPS**) or distress coordinate (**LKP**) from Coast Guard or naval logs. By describing every vessel through universal physical traits—the ratio of above-water wind area to underwater hull area ($\sqrt{A_{\text{above}} / A_{\text{below}}}$) and displacement weight—drift relationships learned on modern surveyed wrecks transfer directly to 16th–19th century wooden sailing hulls.
 
 <p align="center">
   <img src="docs/assets/sps_backtrack_accuracy.png" alt="Backward Model Validation: Estimated vs. Actual Surface Sinking (SPS) and Origin Coordinates" width="100%"/>
 </p>
 
-* **Rapid-Plunge `SPS` Wrecks (`47` wrecks, `2 m` to `1,524 m` depth)**: When a vessel sinks rapidly at a reported surface fix (green markers in Panel A, including *U-166* and *SS Robert E. Lee* nearly a mile deep in the Gulf of Mexico), the horizontal gap between the surface report and the seafloor wreck combines underwater current/glide drift during the plunge with surface-fix uncertainty.
-* **Surface-Drifting Losses**: When a disabled ship drifts for hours before sinking (blue circles vs. orange backtracked triangles in Panel A, and paired bars in Panel B), rewinding from the seafloor wreck using hull windage, daily eddy currents, and sub-daily winds cuts median out-of-sample surface-origin error by **`61%`** (`6.28 km` naive baseline down to **`2.46 km` median / `3.95 km` mean** across Leave-One-Wreck-Out testing on 55 calibration wrecks up to `1,960 m` depth, `1.84 km` blind-holdout backtrack error across 13 withheld NOAA AWOIS wrecks, and `23.1 km` down to `4.5 km` on deep-water *HMS Bounty*).
-* **Cross-Century Transfer**: Training the inverse model strictly on 20th-century steel ships and testing it blind on pre-1900 wooden and iron sailing vessels reduces surface-origin error (`5.83 km` $\rightarrow$ **`4.90 km`**) without adjusting a single historical parameter.
+* **Rapid-Plunge `SPS` Wrecks (`47` wrecks across my 78-wreck paired catalog, `2 m` to `1,524 m` depth):** When a vessel sinks quickly at a witnessed surface fix (green dots in Panel A, including *U-166* and *SS Robert E. Lee* at `~1,500 m` in the Gulf of Mexico), the offset between surface report and seabed wreck measures underwater current shear, hull glide, and surface-fix precision (`1.04 km` median offset across the 39 calibration SPS pairs).
+* **Surface-Drifting `LKP` Losses:** When a crippled vessel drifts for hours before going down (Panel B), rewinding from the seafloor wreck with learned hull windage and local currents cuts median out-of-sample surface-origin error by **`60.8%`** (`6.28 km` zero-drift baseline down to **`2.46 km` median / `3.95 km` mean** under Leave-One-Wreck-Out cross-validation).
+* **Cross-Century Transfer Check:** Fitting the inverse model strictly on 20th-century steel vessels and testing it blind on pre-1900 wooden and iron ships lowers mean origin error from `5.83 km` to **`4.90 km`** with zero historical parameter tuning.
 
 ---
 
-## Overall Validation & Unfound Shipwreck Projections
+## Out-of-Sample Validation Summary
 
-Across both historical shipwrecks and modern instrumented ocean buoys, every model component is tested strictly out-of-sample:
+I tested every simulation and machine learning component strictly out-of-sample (with all hyperparameter selection curves documented visually in [`notebooks/08_hyperparameter_and_simulation_choices.ipynb`](notebooks/08_hyperparameter_and_simulation_choices.ipynb)):
 
 <p align="center">
   <img src="docs/assets/benchmark_comparison.png" alt="Search Area Reduction Across 10 Historical Shipwrecks and 24-Hour NOAA Ocean Drifter Error Reduction" width="100%"/>
 </p>
 
-* **10 Withheld Historical Shipwrecks (1622–2015, strictly pre-discovery priors & normalized LKP pooling)**:
-  * **9 out of 10 (`90%`)** actual wreck sites fall inside my 95% search zone (**8 out of 10 [`80%`] inside the 80% zone**; 4 out of 10 inside the 50% core). The single boundary miss, *Urca de Lima* (1715), landed in 4 meters of surf just `2.32 km` shoreward of my narrow `257 km²` offshore contour.
-  * Average leak-free search area reduction is **`81.1%`** (shrinking thousands of square kilometers down to surveyable corridors without LKP double-counting), with an average peak distance error of **`9.45 km`** (*Urca de Lima* `2.32 km`, *RMS Rhone* `3.35 km`, *Atocha* `3.58 km`, *Santa Margarita* `3.61 km`).
-* **13 Strictly Blind NOAA Hydrographic Survey Holdouts**:
-  * Tested on 13 high-precision NOAA wire-drag, multibeam, and side-scan sonar wrecks never used during development or tuning, **13 out of 13 (`100%`)** fall inside the 95% search zone, with a **`1.98 km`** mean localization peak error (**`1.84 km`** inverse backtrack error vs. `1.94 km` naive) and **`53.1%`** search area reduction across rapid-plunge SPS and drifting LKP losses.
-* **1,463 Unseen 24-Hour NOAA Ocean Drifter Buoy Tracks (`56` held-out buoys)**:
-  * Combining ocean current, wind, and wave physics with residual machine learning (`RandomForest` / `HistGradientBoosting`) lowers 24-hour open-ocean drift error by **`55.2%`** (`21.39 km` $\rightarrow$ **`9.58 km`**, $R^2 = 0.770$).
+* **10 Withheld Historical Shipwrecks (1622–2015, `N = 300` particles, `dt = 5 min`):**
+  * **`10 / 10` (`100.0%`)** confirmed wreck sites fall inside my 95% search zone (**`9 / 10` [`90.0%`] inside the 80% zone**; **`6 / 10` [`60.0%`] inside the 50% core**).
+  * Mean Search Area Reduction is **`81.3%`**, with **`8.43 km` mean / `7.87 km` median** peak distance error (*Urca de Lima* `0.99 km`, *Santa Margarita* `1.55 km`, *Atocha* `1.83 km`, *RMS Rhone* `2.97 km`, *HMS Fowey* `7.73 km`, *HMS Looe* `8.01 km`, *SS Central America* `10.36 km`, *SS Valbanera* `13.43 km`, *SS El Faro* `14.37 km`, *El Cazador* `23.09 km`).
+* **13 Strictly Blind NOAA Hydrographic Survey Holdouts:**
+  * Tested on 13 NOAA wire-drag, multibeam, and side-scan sonar wrecks withheld from all calibration, **`13 / 13` (`100.0%`)** fall inside my 95% search zone with **`1.98 km` mean / `1.09 km` median** peak localization error (**`1.84 km`** inverse backtrack error) and **`53.1%`** area reduction.
+* **1,463 Unseen 24-Hour NOAA Ocean Drifter Buoy Tracks (`56` held-out buoys out of `226` total buoys / `6,004` legs):**
+  * Pairing ocean current, wind Ekman, and Stokes wave physics with residual machine learning (`RandomForest` / `HistGradientBoosting` under 5-fold `GroupKFold` by buoy ID) cuts 24-hour open-ocean drift error by **`55.2%`** (`21.39 km` $\rightarrow$ **`9.58 km`**, $R^2 = 0.770$).
+* **1,109 Directly Sounded Shipwrecks (from my `5,647`-wreck six-registry catalog):**
+  * Under leak-free `1° × 1°` spatial-block cross-validation, adding in-fold `PCA + k-means` seafloor regime residuals lifts log-depth prediction from $R^2 = -0.009$ (coarse ETOPO1 alone) to **$R^2 = 0.520$**.
 
-### Projections for 12 Unfound Historical Shipwrecks (1551–1976)
+---
 
-Running the validated pipeline on twelve curated dossiers for vessels that remain unlocated (`cases/missing/<case_id>/`) produces per-case forensic write-ups (`README.md`), static and interactive maps (`search_contours.png`, `search_map.html`), GeoJSON survey polygons, and a unified zero-backend interactive web explorer ([**live on GitHub Pages**](https://ianconery.github.io/stochastic-marine-drift/) | local bundle: [`docs/explorer/index.html`](docs/explorer/index.html)):
+## Search Projections for 12 Unfound Historical Shipwrecks (1551–1976)
+
+Running my validated `300`-particle pipeline on twelve unlocated historical shipwrecks (`cases/missing/<case_id>/`) produces a self-contained folder for each target with a cited `dossier.yaml`, forensic narrative `README.md`, static contour chart `search_contours.png`, and interactive Leaflet map `search_map.html`:
 
 <p align="center">
   <img src="docs/assets/missing_wrecks_basin_map.png" alt="Caribbean Basin and Florida Straits Map of Predicted Resting Positions and 95% Search Zones for Twelve Unfound Shipwrecks" width="100%"/>
 </p>
 
-| # | Unfound Vessel | Year | Loss Region | Naive Area | My 95% Search Zone | Area Reduction | Highest-Probability Peak | Case Folder |
-| :-: | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
-| **1** | ***1715 Plate Fleet Consort*** (*Nieves / El Ciervo*) | 1715 | Treasure Coast shelf, Florida | `5,215 km²` | **`523 km²`** | **`90.0%`** | `27.86°N, 80.44°W` | [Dossier & Analysis](cases/missing/plate_fleet_1715_consort/README.md) |
-| **2** | ***USS Sea Hawk (SP-2365)*** | 1919 | Florida Keys Hurricane corridor | `6,735 km²` | **`1,899 km²`** | **`71.8%`** | `24.43°N, 81.88°W` | [Dossier & Analysis](cases/missing/uss_sea_hawk_1919/README.md) |
-| **3** | ***SS Marine Sulphur Queen*** | 1963 | SW Florida Straits / Dry Tortugas slope | `21,820 km²` | **`3,487 km²`** | **`84.0%`** | `24.47°N, 82.99°W` | [Dossier & Analysis](cases/missing/marine_sulphur_queen_1963/README.md) |
-| **4** | ***USS Cyclops (AC-4)*** | 1918 | Northern Puerto Rico Trench approach | `38,791 km²` | **`13,837 km²`** | **`64.3%`** | `19.72°N, 66.60°W` | [Dossier & Analysis](cases/missing/uss_cyclops_1918/README.md) |
-| **5** | ***SS Sylvia L. Ossa*** | 1976 | Sargasso Sea, west of Bermuda | `21,820 km²` | **`2,757 km²`** | **`87.4%`** | `32.24°N, 67.50°W` | [Dossier & Analysis](cases/missing/ss_sylvia_l_ossa_1976/README.md) |
-| **6** | ***HMS Atalanta*** | 1880 | North Atlantic / Bermuda gale corridor | `32,596 km²` | **`12,112 km²`** | **`62.8%`** | `32.57°N, 63.95°W` | [Dossier & Analysis](cases/missing/hms_atalanta_1880/README.md) |
-| **7** | ***San Miguel*** (*1551 Treasure Nao*) | 1551 | Northern Hispaniola shelf, Puerto Plata | `8,448 km²` | **`2,319 km²`** | **`72.6%`** | `19.92°N, 70.95°W` | [Dossier & Analysis](cases/missing/san_miguel_1551/README.md) |
-| **8** | ***Nuestra Señora del Juncal*** | 1631 | Outer Campeche Bank north of Cayo Arcas | `11,034 km²` | **`3,548 km²`** | **`67.9%`** | `20.49°N, 91.97°W` | [Dossier & Analysis](cases/missing/nuestra_senora_del_juncal_1631/README.md) |
-| **9** | ***Santísima Trinidad*** (*1711 Galleon*) | 1711 | Northern Cuban slope east of Havana | `13,200 km²` | **`5,013 km²`** | **`62.0%`** | `23.36°N, 82.18°W` | [Dossier & Analysis](cases/missing/santisima_trinidad_1711/README.md) |
-| **10** | ***HMS Persian*** (*1809 Brig-Sloop*) | 1813 | Silver Bank margin north of Hispaniola | `6,735 km²` | **`2,905 km²`** | **`56.9%`** | `20.59°N, 69.86°W` | [Dossier & Analysis](cases/missing/hms_persian_1813/README.md) |
-| **11** | ***SS Cubadist*** | 1920 | Gulf Stream wall SSW of Diamond Shoals | `8,448 km²` | **`3,765 km²`** | **`55.4%`** | `33.60°N, 75.80°W` | [Dossier & Analysis](cases/missing/ss_cubadist_1920/README.md) |
-| **12** | ***I'm Alone*** (*1923 Rum-Runner*) | 1929 | Deep central Gulf of Mexico off Louisiana | `6,207 km²` | **`3,201 km²`** | **`48.4%`** | `25.91°N, 90.76°W` | [Dossier & Analysis](cases/missing/im_alone_1929/README.md) |
-
-> *Note: If you use these search coordinates to go out and actually find one of these ships, don't forget to kick me a finder's fee.*
+| # | Unfound Vessel | Year | Loss Region | Naive Area | My 95% Search Zone | Area Reduction | Predicted Peak | Mean Depth | Case Folder |
+| :-: | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **1** | ***1715 Plate Fleet Consort*** (*Nieves / El Ciervo*) | 1715 | Treasure Coast shelf, Florida | `5,215 km²` | **`457 km²`** | **`91.2%`** | `27.85°N, 80.43°W` | `16 m` | [Dossier & Map](cases/missing/plate_fleet_1715_consort/README.md) |
+| **2** | ***USS Sea Hawk (SP-2365)*** | 1919 | Florida Keys Hurricane corridor | `6,735 km²` | **`1,988 km²`** | **`70.5%`** | `24.44°N, 81.89°W` | `212 m` | [Dossier & Map](cases/missing/uss_sea_hawk_1919/README.md) |
+| **3** | ***SS Marine Sulphur Queen*** | 1963 | SW Florida Straits / Dry Tortugas slope | `21,820 km²` | **`4,891 km²`** | **`77.6%`** | `24.52°N, 82.95°W` | `182 m` | [Dossier & Map](cases/missing/marine_sulphur_queen_1963/README.md) |
+| **4** | ***USS Cyclops (AC-4)*** | 1918 | Northern Puerto Rico Trench approach | `38,791 km²` | **`11,918 km²`** | **`69.3%`** | `19.77°N, 66.72°W` | `7,552 m` | [Dossier & Map](cases/missing/uss_cyclops_1918/README.md) |
+| **5** | ***SS Sylvia L. Ossa*** | 1976 | Sargasso Sea, west of Bermuda | `21,820 km²` | **`2,960 km²`** | **`86.4%`** | `32.20°N, 67.50°W` | `5,034 m` | [Dossier & Map](cases/missing/ss_sylvia_l_ossa_1976/README.md) |
+| **6** | ***HMS Atalanta*** | 1880 | North Atlantic / Bermuda gale corridor | `32,596 km²` | **`12,347 km²`** | **`62.1%`** | `32.60°N, 63.96°W` | `3,871 m` | [Dossier & Map](cases/missing/hms_atalanta_1880/README.md) |
+| **7** | ***San Miguel*** (*1551 Treasure Nao*) | 1551 | Northern Hispaniola shelf, Puerto Plata | `8,448 km²` | **`2,299 km²`** | **`72.8%`** | `19.92°N, 70.94°W` | `401 m` | [Dossier & Map](cases/missing/san_miguel_1551/README.md) |
+| **8** | ***Nuestra Señora del Juncal*** | 1631 | Outer Campeche Bank north of Cayo Arcas | `11,034 km²` | **`2,812 km²`** | **`74.5%`** | `20.69°N, 91.92°W` | `95 m` | [Dossier & Map](cases/missing/nuestra_senora_del_juncal_1631/README.md) |
+| **9** | ***Santísima Trinidad*** (*1711 Galleon*) | 1711 | Northern Cuban slope east of Havana | `13,200 km²` | **`4,713 km²`** | **`64.3%`** | `23.37°N, 82.16°W` | `1,402 m` | [Dossier & Map](cases/missing/santisima_trinidad_1711/README.md) |
+| **10** | ***HMS Persian*** (*1809 Brig-Sloop*) | 1813 | Silver Bank margin north of Hispaniola | `6,735 km²` | **`3,533 km²`** | **`47.5%`** | `20.61°N, 69.82°W` | `333 m` | [Dossier & Map](cases/missing/hms_persian_1813/README.md) |
+| **11** | ***SS Cubadist*** | 1920 | Gulf Stream wall SSW of Diamond Shoals | `8,448 km²` | **`3,870 km²`** | **`54.2%`** | `33.61°N, 75.74°W` | `2,974 m` | [Dossier & Map](cases/missing/ss_cubadist_1920/README.md) |
+| **12** | ***I'm Alone*** (*1923 Rum-Runner*) | 1929 | Deep central Gulf of Mexico off Louisiana | `6,207 km²` | **`3,326 km²`** | **`46.4%`** | `25.94°N, 90.75°W` | `3,377 m` | [Dossier & Map](cases/missing/im_alone_1929/README.md) |
 
 ---
 
-## Quickstart: Running a Shipwreck Search
+## Quickstart
 
-Every search case is stored as an easy-to-read YAML file under [`cases/missing/`](cases/missing/) or [`cases/benchmarks/`](cases/benchmarks/). You can run an existing case, generate a multi-wreck interactive map in your browser, or draft a new case file automatically from a ship's name, a Wikipedia/archival URL, or a text document:
+Every dataset used by this project is **100% free and public with zero API keys required**. For complete operational details and troubleshooting, see [`docs/runbook.md`](docs/runbook.md).
 
 ```bash
-# 1. Run a single missing-wreck case folder and export GeoJSON polygons + an interactive HTML map
+# 1. Install environment and verify tests
+conda env create -f environment.yml
+conda activate smd-drift
+pytest -q
+
+# 2. Run a 300-particle search on a single unfound wreck and export GeoJSON + interactive HTML map
 python scripts/run_search.py cases/missing/marine_sulphur_queen_1963 \
   --html data/processed/msq_search.html \
   --geojson data/processed/msq_search.geojson
 
-# 2. Rebuild all 12 missing-wreck folders (README.md, search_contours.png, search_map.html)
-#    and the 22-case zero-backend Interactive Storm & Wreck Web Explorer:
-python scripts/build_case_packages.py
-python scripts/build_web_explorer.py
-
-# 3. Run all 10 historical benchmark cases and print localization accuracy
+# 3. Run all 10 historical benchmarks and print localization accuracy
 python scripts/run_search.py --all-benchmarks \
   --html data/processed/historical_benchmarks_atlas.html
 
-# 4. Draft an auditable YAML case file from the vessel catalog / AGI colonial archive, a web URL, or notes
-python scripts/run_search.py --draft-name "Nuestra Senora del Juncal" --save-dossier cases/draft_juncal.yaml
-python scripts/run_search.py --draft-url "https://en.wikipedia.org/wiki/USS_Sea_Hawk" --save-dossier cases/draft_seahawk.yaml
-```
+# 4. Rebuild all 12 missing-wreck packages and the 22-wreck interactive web explorer
+python scripts/build_case_packages.py
+python scripts/build_web_explorer.py
 
-Visiting the [**live GitHub Pages explorer**](https://ianconery.github.io/stochastic-marine-drift/)—or opening [`docs/explorer/index.html`](docs/explorer/index.html) (or any generated `.html` map) locally in a browser—launches a zero-backend interactive explorer with ocean bathymetry basemaps, an animated storm-track and drift time slider, client-side negative-survey simulation, forensic case notes, custom GeoJSON overlay support, and one-click coordinate copying.
-
----
-
-## Installation & Data Setup
-
-### 1. Environment Installation
-
-**Conda / Mamba (Recommended)** — handles native geospatial libraries (`GDAL`, `GEOS`, `PROJ`, `netCDF4`, `Cartopy`) automatically:
-
-```bash
-git clone <repository-url>
-cd stochastic-marine-drift
-
-conda env create -f environment.yml
-conda activate smd-drift
-pytest
-```
-
-**Python `venv` + `pip`** — install system geospatial headers (`libgdal-dev`, `libgeos-dev`, `libproj-dev`, `libnetcdf-dev`) first:
-
-```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-pytest
-```
-
-### 2. Fetching Public Ocean & Shipwreck Datasets
-
-All public datasets—NOAA 1/3-arc-second (`~10 m`) CUDEM surf-zone DEMs, 3-arc-second (`~90 m`) Coastal Relief Model reef tiles, 30-arc-second ETOPO 2022 bathymetry, NOAA ENC S-57 + Natural Earth coral reef-crest polygons, Natural Earth 10m coastlines, NOAA AOML surface currents, HYCOM 3D currents, NOAA IBTrACS hurricane tracks (1851–2026), ERA5 / ECMWF ERA5-Wave directional swell & Stokes drift (1950–present), NOAA 20CRv3 & NOAA ICOADS 1800–1939 digitized shipboard weather logs, WWII U-Boat *Kriegstagebücher* + BOEM deep-water ROV shipwreck surveys, NOAA Global Drifter Program buoy tracks, and the 5,647-wreck multi-source catalog—can be fetched and built with one script:
-
-```bash
-# Preview what will be fetched or built
-python scripts/reproduce_data.py --dry-run
-
-# Download public datasets (skips files already present locally) and build processed catalogs
+# 5. Fetch/refresh all raw public ocean, water-column, storm-surge, and wreck datasets
 python scripts/reproduce_data.py
-
-# Optional: also retrain survival/inverse/graph models and execute all 7 Jupyter notebooks
-python scripts/reproduce_data.py --with-retrain --with-notebooks
-
-# Regenerate the static documentation charts in docs/assets/
-python scripts/generate_doc_figures.py
+python scripts/fetch_water_column_and_surge_data.py
 ```
 
 ---
 
-## Technical Reference & Documentation Map
+## Documentation & Notebook Map
 
-For physical derivations, full numerical benchmark tables, and subsystem details:
-
-* **Mathematical & Physical Methodology**: [docs/methodology.md](docs/methodology.md) — Universal hull windage scaling, RK2 surface drift, harmonic tides, Stokes drift, moving Holland cyclone vortices, 3D baroclinic descent/ascent, paired-wreck inverse verification, PINN-ODE regularization, and 2D KDE spatial closure.
-* **Datasets, Validation Protocols & Full Benchmark Tables**: [docs/benchmarks_and_data.md](docs/benchmarks_and_data.md) — Provenance of all 8 observational datasets, anti-leakage cross-validation design, per-wreck historical metrics, and ML/time-series benchmarks.
-* **Reproducible Jupyter Notebooks (`notebooks/`)**:
-  1. [01_shipwreck_catalog_eda.ipynb](notebooks/01_shipwreck_catalog_eda.ipynb) — Six-source shipwreck catalog exploration (`5,647` wrecks) and historical casualty patterns (`783` vessels).
-  2. [02_spatial_corridors_and_regimes.ipynb](notebooks/02_spatial_corridors_and_regimes.ipynb) — Coastal shipwreck corridor clustering (`DBSCAN`) and physical marine regimes (`PCA` + `k-means`).
-  3. [03_cyclone_climatology_forecasting.ipynb](notebooks/03_cyclone_climatology_forecasting.ipynb) — 1851–2026 hurricane energy analysis and out-of-sample `ARMA` / `SARIMA` forecasting.
-  4. [04_drift_and_bathymetry_residual_models.ipynb](notebooks/04_drift_and_bathymetry_residual_models.ipynb) — Ocean drifter physics + ML residual models (`6,004` buoy legs) and sounded wreck depth models (`1,109` wrecks).
-  5. [05_historical_bidirectional_search.ipynb](notebooks/05_historical_bidirectional_search.ipynb) — Bi-directional localization across the 10 historical benchmarks, blind NOAA survey holdouts, ablations, and unfound targets.
-  6. [06_scenario_weighting_and_fate_classification.ipynb](notebooks/06_scenario_weighting_and_fate_classification.ipynb) — Physics scenario weighting, tree-ensemble drift residuals, and casualty/hazard classification.
-  7. [07_experimental_crew_psychology.ipynb](notebooks/07_experimental_crew_psychology.ipynb) — **Experimental addition:** `year` $\times$ `flag` $\times$ `service` crisis psychology, navigator "phantom position" dead-reckoning belief, individual captain personas (e.g., Blackbeard's *Queen Anne's Revenge*, 1718), and seed-matched accuracy ablations (`--crew-psych {off,on,compare}`).
-* **Package Guides**:
-  * [src/profiles/README.md](src/profiles/README.md) — Vessel hull geometry, windage ratios, presets, and tonnage scaling.
-  * [src/ingest/README.md](src/ingest/README.md) — YAML case dossier schema, archival text/URL intake, quality checks, and spatial priors.
-  * [src/modules/README.md](src/modules/README.md) — Wind, current, tide, wave, cyclone, coastline, bathymetry, and reanalysis solvers.
-  * [src/models/README.md](src/models/README.md) — Forward drift, backward tracking, paired-wreck inverse verification, survival, GNN, debris scatter, and residual ML.
-  * [src/psychology/README.md](src/psychology/README.md) — **Experimental addition:** Bounded-rational captain & crew crisis decision-making (`off` | `on` | `compare`), `year` $\times$ `flag` doctrine priors, and commander personas.
-  * [src/voyage/README.md](src/voyage/README.md) — Zero-LKP port-to-port voyage-intercept routing, competing-hypothesis search, blinded benchmarks, and interactive HTML atlas.
-  * [src/agents/README.md](src/agents/README.md) — Compatibility shims for archival extraction and verification judges.
-  * [src/utils/README.md](src/utils/README.md) — Geodesic math, containment/area-reduction metrics, and the interactive HTML map viewer.
-
----
-
-## Repository Structure
-
-```text
-stochastic-marine-drift/
-├── cases/
-│   ├── benchmarks/              # 10 documented historical wreck dossiers (1622–2015)
-│   ├── experimental/            # Experimental captain-persona dossiers (e.g., Queen Anne's Revenge 1718)
-│   └── missing/                 # 12 self-contained unfound wreck folders (dossier, analysis & maps)
-├── data/
-│   ├── paired_found_wrecks.json # 78 provenance-cited found wrecks pairing surface & seafloor fixes
-│   ├── networks/                # Historical Caribbean shipping & roadstead graph (GeoJSON)
-│   ├── raw/                     # Cached bathymetry, reef crests, currents, cyclones & AGI records
-│   └── processed/               # Merged catalogs, trained model weights, GeoJSON & HTML atlases
-├── docs/
-│   ├── assets/                  # Historical reference map & generated benchmark figures
-│   ├── explorer/                # Zero-backend interactive storm & shipwreck web explorer (index.html)
-│   ├── methodology.md           # Governing fluid-dynamics equations & statistical formulations
-│   └── benchmarks_and_data.md   # Dataset inventory, validation design & complete results tables
-├── src/
-│   ├── profiles/                # Universal hull geometry, windage ratios & vessel presets
-│   ├── ingest/                  # YAML dossier schema, archival intake & uncertainty priors
-│   ├── modules/                 # Decoupled wind, current, tide, wave, cyclone & depth solvers
-│   ├── psychology/              # Experimental captain & crew crisis decision engine (off/on/compare)
-│   ├── voyage/                  # Zero-LKP port-to-port voyage routing & competing-hypothesis search
-│   ├── agents/                  # Archival extraction & verification compatibility shims
-│   ├── models/                  # Forward/backward search, inverse verification, survival & ML
-│   └── utils/                   # Geodesic helpers, evaluation metrics & Leaflet HTML viewer
-├── scripts/                     # Search CLI (run_search.py), LLM miner, data pipeline & figure generator
-├── notebooks/                   # Seven executed analysis and validation notebooks (01–07)
-├── tests/                       # Unit, physical-consistency, and regression test suite
-├── environment.yml              # Conda environment specification
-└── requirements.txt             # Python package dependencies
-```
+* **Onboarding & Operations:**
+  * [`docs/domain_primer_and_glossary.md`](docs/domain_primer_and_glossary.md) — Plain-English guide to nautical terms, ocean/hurricane physics, and ML/statistical concepts.
+  * [`docs/runbook.md`](docs/runbook.md) — Step-by-step setup, dataset reproduction, CLI search commands, and artifact rebuilds.
+* **Methods & Empirical Tables:**
+  * [`docs/methodology.md`](docs/methodology.md) — Governing physical equations, 3D stratified descent, opinion-pooled KDE closure (`w = 0.35`, `γ = 0.45`), and anti-leakage CV design.
+  * [`docs/benchmarks_and_data.md`](docs/benchmarks_and_data.md) — Dataset provenance, per-wreck validation tables, hyperparameter sweeps, and ML ablations.
+* **Executed Jupyter Notebooks (`notebooks/`):**
+  1. [`01_shipwreck_catalog_eda.ipynb`](notebooks/01_shipwreck_catalog_eda.ipynb) — Six-registry shipwreck catalog exploration (`5,647` wrecks) and archival casualty patterns (`783` vessels).
+  2. [`02_spatial_corridors_and_regimes.ipynb`](notebooks/02_spatial_corridors_and_regimes.ipynb) — Haversine `DBSCAN` hazard corridors (`11` corridors, `701` pelagic sites) and `PCA + k-means` regimes (`k = 5`).
+  3. [`03_cyclone_climatology_forecasting.ipynb`](notebooks/03_cyclone_climatology_forecasting.ipynb) — 1851–2026 IBTrACS cyclone energy decomposition and `2015–2025` `ARMA` / `SARIMA` holdout forecasting.
+  4. [`04_drift_and_bathymetry_residual_models.ipynb`](notebooks/04_drift_and_bathymetry_residual_models.ipynb) — 24-hour NOAA drifter physics + residual ML (`6,004` legs) and spatial-block sounded depth models (`1,109` wrecks).
+  5. [`05_historical_bidirectional_search.ipynb`](notebooks/05_historical_bidirectional_search.ipynb) — `300`-particle localization across the `10` historical benchmarks, `13` blind NOAA AWOIS holdouts, `4`-way ablations, and `12` unfound wrecks.
+  6. [`06_scenario_weighting_and_fate_classification.ipynb`](notebooks/06_scenario_weighting_and_fate_classification.ipynb) — Top-3 physics scenario weighting, tree-ensemble drift residuals, and casualty/hazard classification (`4,339` NOAA wrecks).
+  7. [`07_experimental_crew_psychology.ipynb`](notebooks/07_experimental_crew_psychology.ipynb) — Optional experimental captain & crew crisis decision layer (`off | on | compare`) and 11-wreck counterfactual ablation.
+  8. [`08_hyperparameter_and_simulation_choices.ipynb`](notebooks/08_hyperparameter_and_simulation_choices.ipynb) — Empirical trade-off curves visually justifying `N = 300` particles, `dt = 5 min`, `K = 5` grouped/spatial-block CV, `KNN k`, `Ridge`/`LASSO α`, `DBSCAN 35 km`, `k-means k = 5`, `ARMA(3,0,3)`, and `w = 0.35` opinion pooling.
+* **Package Guides (`src/`):**
+  [`src/profiles/README.md`](src/profiles/README.md) | [`src/ingest/README.md`](src/ingest/README.md) | [`src/modules/README.md`](src/modules/README.md) | [`src/models/README.md`](src/models/README.md) | [`src/psychology/README.md`](src/psychology/README.md) | [`src/voyage/README.md`](src/voyage/README.md) | [`src/agents/README.md`](src/agents/README.md) | [`src/utils/README.md`](src/utils/README.md)

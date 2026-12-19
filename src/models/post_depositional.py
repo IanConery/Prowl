@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from src.models.debris_field import generate_confidence_ellipse_points
 from src.modules.coastline import get_cached_coastline_mask
 from src.modules.extreme_event import TropicalCyclone
+from src.modules.paleoclimate import paleo_caribbean_cyclone_activity_index
 from src.utils.geo import (
     haversine_distance_m,
     meters_to_lat_lon_offsets,
@@ -150,6 +151,7 @@ class PostDepositionalSiteState:
             },
             "total_storms_analyzed": len(self.storm_events),
             "mobilizing_storm_events": len(mobilized_storms),
+            "pre_1851_paleo_cyclone_activity_index": paleo_caribbean_cyclone_activity_index(self.year_of_loss),
         }
 
     def to_geojson(self) -> Dict[str, Any]:

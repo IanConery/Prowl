@@ -10,6 +10,7 @@ from src.modules.data_loaders import resolve_data_path
 from src.modules.reef_crests import ReefCrestMask, load_reef_crest_mask
 
 DEFAULT_CRM_TILES_PATH = "data/raw/environmental/coastal_crm_3s_tiles.npz"
+DEFAULT_NON_US_TILES_PATH = "data/raw/environmental/non_us_caribbean_bathymetry_tiles.npz"
 
 
 @dataclass(frozen=True)
@@ -31,8 +32,12 @@ class CoastalReliefTile:
 
     @property
     def resolution_tag(self) -> str:
-        """Return `'noaa_cudem_10m'` for <= 0.00045 deg (~10-45 m CUDEM) tiles, else `'noaa_crm_3s'` (~90 m)."""
-        return "noaa_cudem_10m" if self.cell_size_deg <= 0.00045 else "noaa_crm_3s"
+        """Return `'noaa_cudem_10m'`, `'noaa_crm_3s'`, or `'noaa_dem_15s'` based on cell spacing."""
+        if self.cell_size_deg <= 0.00045:
+            return "noaa_cudem_10m"
+        if self.cell_size_deg <= 0.00125:
+            return "noaa_crm_3s"
+        return "noaa_dem_15s"
 
     def contains(self, lat: float, lon: float, margin_deg: float = 0.0) -> bool:
         """Return True if (lat, lon) lies inside this tile's bounding box (shrunk by margin_deg)."""
@@ -157,11 +162,17 @@ def load_coastal_crm_tiles(tiles_path: str | Path = DEFAULT_CRM_TILES_PATH) -> T
 def attach_coastal_crm_tiles(
     base_grid: BathymetricGrid,
     tiles_path: str | Path = DEFAULT_CRM_TILES_PATH,
+    non_us_tiles_path: Optional[str | Path] = DEFAULT_NON_US_TILES_PATH,
 ) -> BathymetricGrid:
-    """Wrap a base ETOPO BathymetricGrid with ~10 m CUDEM / ~90 m CRM tiles and coral reef crests."""
+    """Wrap a base ETOPO BathymetricGrid with ~10 m CUDEM, ~90 m CRM, non-US 9s-15s DEM tiles & coral reef crests."""
     if isinstance(base_grid, CompositeBathymetricGrid):
         return base_grid
     tiles = load_coastal_crm_tiles(tiles_path)
+    if non_us_tiles_path is not None and str(tiles_path) == DEFAULT_CRM_TILES_PATH:
+        extra_tiles = load_coastal_crm_tiles(non_us_tiles_path)
+        if extra_tiles:
+            seen = {t.tile_id for t in tiles}
+            tiles = tiles + tuple(t for t in extra_tiles if t.tile_id not in seen)
     reef_mask = load_reef_crest_mask()
     if not tiles and reef_mask is None:
         return base_grid

@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`23.3773°N, 82.1499°W`** |
-| **Mean Predicted Water Depth** | **`1,370 m`** |
-| **50% Core Search Zone** | **`1,252.9 km²`** |
-| **80% Search Zone** | **`2,760.2 km²`** |
-| **95% Search Zone** | **`4,911.6 km²`** *(down from `13,199.8 km²` naive radius — **`62.8%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`23.3686°N, 82.1647°W`** |
+| **Mean Predicted Water Depth** | **`1,402 m`** |
+| **50% Core Search Zone** | **`1,198.4 km²`** |
+| **80% Search Zone** | **`2,653.7 km²`** |
+| **95% Search Zone** | **`4,713.3 km²`** *(down from `13,199.8 km²` naive radius — **`64.3%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `23.2400°N, 82.0800°W` (Tier 3, `Northern Cuban Straits approach east of Havana`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -42,7 +42,7 @@ Steep carbonate escarpment and bathyal slope (`150–1,100 m`) east of Havana. R
 | **Hull Dimensions ($L \times B \times T$)** | `35.0 m × 10.2 m × 4.50 m` (freeboard `3.20 m`) |
 | **Displacement & Material** | `520 t` (`wood`, `dense_bullion_ore`) |
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 344.1\text{ m}^2$, $A_{\text{below}} = 122.9\text{ m}^2$, $R_w = 1.673$ |
-| **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
+| **Bathymetry & Coastline Layer** | `noaa_dem_15s+noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m09` | Storm: `archival_reconstructed:September_1711_Havana_Hurricane` |
 | **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
 
@@ -57,7 +57,7 @@ Steep carbonate escarpment and bathyal slope (`150–1,100 m`) east of Havana. R
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
+| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
-| **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |
+| **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

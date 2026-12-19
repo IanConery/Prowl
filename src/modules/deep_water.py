@@ -51,6 +51,29 @@ def compute_terminal_descent_velocity(
     return math.sqrt(net_downward_force / denom)
 
 
+def _depth_modulated_descent_and_glide(
+    mid_z: float,
+    base_w_term: float,
+    density_profile_fn: Optional[Callable[[float], float]] = None,
+    pycnocline_depth_m: Optional[float] = None,
+) -> Tuple[float, float]:
+    """Return (effective_w_m_s, glide_depth_scale) at depth mid_z from seawater density & pycnocline."""
+    w_eff = base_w_term
+    if density_profile_fn is not None:
+        rho_z = max(1000.0, min(1070.0, float(density_profile_fn(mid_z))))
+        # Upper-column (0-110 m) residual trapped air retards descent until ~12 bar pressure vents/implodes spaces
+        air_vent_ramp = 0.74 + 0.26 * min(1.0, max(0.0, mid_z / 110.0))
+        rho_buoy_drag = math.sqrt(1025.0 / rho_z) * (1.0 - 0.10 * max(0.0, (rho_z - 1025.0) / 25.0))
+        w_eff = max(0.18, base_w_term * air_vent_ramp * rho_buoy_drag)
+    if pycnocline_depth_m is not None and pycnocline_depth_m > 0.0:
+        # Internal wave-drag / buoyancy step briefly slows vertical sink speed across pycnocline core (+/- 45 m)
+        dz_pyc = abs(mid_z - pycnocline_depth_m)
+        if dz_pyc < 45.0:
+            pyc_brake = 1.0 - 0.10 * 0.5 * (1.0 + math.cos(math.pi * (dz_pyc / 45.0)))
+            w_eff = max(0.18, w_eff * pyc_brake)
+    return w_eff, 1.0
+
+
 def simulate_3d_descent(
     sps_x_m: float,
     sps_y_m: float,
@@ -61,20 +84,21 @@ def simulate_3d_descent(
     num_depth_steps: int = 50,
     seafloor_depth_fn: Optional[Callable[[float, float], float]] = None,
     hull_section: Literal["intact", "heavy_stern", "bow_section"] = "intact",
+    density_profile_fn: Optional[Callable[[float], float]] = None,
+    pycnocline_depth_m: Optional[float] = None,
 ) -> Tuple[float, float, float, List[Tuple[float, float, float]]]:
     """Simulate 3D underwater descent from Surface Point of Sink (SPS) to seafloor.
 
-    Integrates multi-depth horizontal current deflection and horizontal hydrodynamic glide,
-    halting early if the descending hull intersects upslope bathymetry via ``seafloor_depth_fn``.
+    Integrates multi-depth horizontal current deflection, WOA23/glider seawater density
+    stratification, trapped-air venting, and horizontal hydrodynamic glide, halting early
+    if the descending hull intersects upslope bathymetry via ``seafloor_depth_fn``.
     """
     if seafloor_depth_m <= 0:
         raise ValueError(f"seafloor_depth_m must be strictly positive, got {seafloor_depth_m}")
 
     w_term = profile.effective_terminal_descent_rate(hull_section=hull_section)
-    total_descent_time_s = seafloor_depth_m / w_term
-
     dz = seafloor_depth_m / float(num_depth_steps)
-    dt = dz / w_term
+    total_descent_time_s = 0.0
 
     cur_x = sps_x_m
     cur_y = sps_y_m
@@ -82,7 +106,7 @@ def simulate_3d_descent(
 
     waypoints: List[Tuple[float, float, float]] = [(cur_x, cur_y, cur_z)]
 
-    # Compute step glide vector if glide ratio > 0 (stern engine section tumbles steeper; bow planes wider)
+    # Compute step glide bearing & base glide ratio (stern engine section tumbles steeper; bow planes wider)
     sec_glide_mult = 0.72 if hull_section == "heavy_stern" else (1.18 if hull_section == "bow_section" else 1.0)
     glide_ratio = profile.glide_ratio * sec_glide_mult
     heading_rad = (
@@ -90,12 +114,21 @@ def simulate_3d_descent(
         if glide_heading_deg is not None
         else 0.0
     )
-    glide_vx = (glide_ratio * w_term * math.sin(heading_rad)) if glide_heading_deg is not None else 0.0
-    glide_vy = (glide_ratio * w_term * math.cos(heading_rad)) if glide_heading_deg is not None else 0.0
 
     for _ in range(num_depth_steps):
-        # 1. Sample current at midpoint of depth step
+        # 1. Sample current and depth-varying density/pycnocline descent rate at midpoint of depth step
         mid_z = cur_z + 0.5 * dz
+        w_local, glide_sc = _depth_modulated_descent_and_glide(
+            mid_z, w_term, density_profile_fn=density_profile_fn, pycnocline_depth_m=pycnocline_depth_m
+        )
+        dt = dz / w_local
+        glide_vx = (
+            (glide_ratio * glide_sc * w_local * math.sin(heading_rad)) if glide_heading_deg is not None else 0.0
+        )
+        glide_vy = (
+            (glide_ratio * glide_sc * w_local * math.cos(heading_rad)) if glide_heading_deg is not None else 0.0
+        )
+
         if current_field_fn is not None:
             u_curr, v_curr = current_field_fn(cur_x, cur_y, mid_z)
         else:
@@ -114,11 +147,12 @@ def simulate_3d_descent(
                 cur_x += frac * (next_x - cur_x)
                 cur_y += frac * (next_y - cur_y)
                 cur_z = local_bathy
+                total_descent_time_s += frac * dt
                 waypoints.append((cur_x, cur_y, cur_z))
-                total_descent_time_s = cur_z / w_term
                 break
 
         cur_x, cur_y, cur_z = next_x, next_y, next_z
+        total_descent_time_s += dt
         waypoints.append((cur_x, cur_y, cur_z))
 
     return cur_x, cur_y, total_descent_time_s, waypoints
@@ -133,33 +167,20 @@ def simulate_3d_ascent_backtrack(
     glide_heading_deg: Optional[float] = None,
     num_depth_steps: int = 50,
     hull_section: Literal["intact", "heavy_stern", "bow_section"] = "intact",
+    density_profile_fn: Optional[Callable[[float], float]] = None,
+    pycnocline_depth_m: Optional[float] = None,
 ) -> Tuple[float, float, float]:
     """Reverse 3D descent from seafloor wreck to calculate Surface Point of Sink (SPS).
 
     Inverts the velocity vectors (-u_current, -v_current, -glide) as particle ascends from
-    bottom to surface (z: seafloor_depth -> 0).
-
-    Args:
-        seafloor_x_m: Known seafloor Eastward coordinate in meters.
-        seafloor_y_m: Known seafloor Northward coordinate in meters.
-        seafloor_depth_m: Water depth at wreck site in meters.
-        profile: VesselProfile for descent velocity and glide ratio.
-        current_field_fn: Optional function (x_m, y_m, depth_m) -> (u_current, v_current).
-        glide_heading_deg: Heading angle of original forward glide.
-        num_depth_steps: Number of integration steps.
-        hull_section: Intact hull or mid-water breakup section ('intact', 'heavy_stern', 'bow_section').
-
-    Returns:
-        Tuple of (sps_x_m, sps_y_m, ascent_duration_s).
+    bottom to surface (z: seafloor_depth -> 0), preserving exact symmetry with ``simulate_3d_descent``.
     """
     if seafloor_depth_m <= 0:
         raise ValueError(f"seafloor_depth_m must be positive, got {seafloor_depth_m}")
 
     w_term = profile.effective_terminal_descent_rate(hull_section=hull_section)
-    ascent_time_s = seafloor_depth_m / w_term
-
     dz = seafloor_depth_m / float(num_depth_steps)
-    dt = dz / w_term
+    ascent_time_s = 0.0
 
     cur_x = seafloor_x_m
     cur_y = seafloor_y_m
@@ -172,11 +193,20 @@ def simulate_3d_ascent_backtrack(
         if glide_heading_deg is not None
         else 0.0
     )
-    glide_vx = (glide_ratio * w_term * math.sin(heading_rad)) if glide_heading_deg is not None else 0.0
-    glide_vy = (glide_ratio * w_term * math.cos(heading_rad)) if glide_heading_deg is not None else 0.0
 
     for _ in range(num_depth_steps):
         mid_z = cur_z - 0.5 * dz
+        w_local, glide_sc = _depth_modulated_descent_and_glide(
+            mid_z, w_term, density_profile_fn=density_profile_fn, pycnocline_depth_m=pycnocline_depth_m
+        )
+        dt = dz / w_local
+        glide_vx = (
+            (glide_ratio * glide_sc * w_local * math.sin(heading_rad)) if glide_heading_deg is not None else 0.0
+        )
+        glide_vy = (
+            (glide_ratio * glide_sc * w_local * math.cos(heading_rad)) if glide_heading_deg is not None else 0.0
+        )
+
         if current_field_fn is not None:
             u_curr, v_curr = current_field_fn(cur_x, cur_y, mid_z)
         else:
@@ -186,5 +216,6 @@ def simulate_3d_ascent_backtrack(
         cur_x -= (u_curr + glide_vx) * dt
         cur_y -= (v_curr + glide_vy) * dt
         cur_z -= dz
+        ascent_time_s += dt
 
     return cur_x, cur_y, ascent_time_s

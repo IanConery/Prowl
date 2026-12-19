@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`19.7715°N, 66.7125°W`** |
-| **Mean Predicted Water Depth** | **`7,583 m`** |
-| **50% Core Search Zone** | **`2,675.4 km²`** |
-| **80% Search Zone** | **`6,298.1 km²`** |
-| **95% Search Zone** | **`11,608.7 km²`** *(down from `38,791.3 km²` naive radius — **`70.1%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`19.7714°N, 66.7242°W`** |
+| **Mean Predicted Water Depth** | **`7,552 m`** |
+| **50% Core Search Zone** | **`2,724.4 km²`** |
+| **80% Search Zone** | **`6,428.6 km²`** |
+| **95% Search Zone** | **`11,918.3 km²`** *(down from `38,791.3 km²` naive radius — **`69.3%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `19.8000°N, 66.2000°W` (Tier 3, `Estimated NNW transit north of Puerto Rico Trench bound for Baltimore`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -58,7 +58,7 @@ Extreme abyssal / trench topography (`5,200–7,800 m`). Requires full-ocean-dep
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-12 22:04 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@4f0fc90` |
+| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
+| **Repository Revision** | `stochastic-marine-drift@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
-| **Ensemble Configuration** | `140` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |
+| **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |
