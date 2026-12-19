@@ -22,9 +22,9 @@ US Navy wooden motor patrol boat (SP-2365) assigned to Key West Seventh Naval Di
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place *USS Sea Hawk (SP-2365)* west-southwest of Key West along the Hawk Channel / outer reef margin between Sand Key and the Marquesas Keys:
+The search posterior places *USS Sea Hawk (SP-2365)* west-southwest of Key West along the Hawk Channel / outer reef margin between Sand Key and the Marquesas Keys:
 
 1. **Moving 1919 Category-4 IBTrACS Eye Passage**: The September 9–10, 1919 Florida Keys Hurricane tracked WNW directly south of Key West and Dry Tortugas with sustained winds exceeding `55 m/s`. Caught on the northern right-hand semicircle of the westbound vortex, a `13.7 m`, `16-ton` wooden patrol launch experienced ferocious east-to-northeast hurricane winds driving her WSW.
 2. **High Superstructure Windage & Rapid Swamping**: Small wooden motor launches (`1.0 m` freeboard, `1.2 m` draft) lose propulsion early in `8 m` seas; once swamped, progressive flooding trims the hull deeper into the westward hurricane surge along the outer Keys shelf before either striking coral heads or foundering over the outer shelf break.
@@ -58,6 +58,6 @@ Mixed patch-reef and outer shelf sand channels (`18–160 m`). Because a `13.7 m
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

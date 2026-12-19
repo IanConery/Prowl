@@ -22,9 +22,9 @@
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place the Prohibition rum-running schooner *I'm Alone* on the deep central Gulf of Mexico abyssal floor roughly `215 miles` south of Marsh Island, Louisiana:
+The search posterior places the Prohibition rum-running schooner *I'm Alone* on the deep central Gulf of Mexico abyssal floor roughly `215 miles` south of Marsh Island, Louisiana:
 
 1. **Daily NOAA 20CRv3 Gale Verification of *USCGC Dexter*'s Log**: Daily March 22, 1929 20CRv3 reanalysis independently reconstructs `11.0 m/s` (`21.4 kt`) SSE winds and `2.6 m` seas at the interception coordinates—matching *USCGC Dexter*'s official arbitration testimony that heavy southerly seas prevented boarding and prompted 3-inch gunfire.
 2. **Rapid Shellfire Sinking (`SPS`) Through a 3,400 m Water Column**: Because *I'm Alone* sank rapidly under direct visual observation by two Coast Guard cutters (`anchor_type: sps`), surface drift duration is minimal (~1 hour), and uncertainty is dominated by 1929 celestial/dead-reckoning cutter fix error (`6.5 nmi` 1-sigma) plus `3,396 m` multi-layer HYCOM water-column glide calibrated against deep-water BOEM ROV wrecks.
@@ -59,6 +59,6 @@ Flat northern Sigsbee / central Gulf abyssal plain (`~3,350–3,450 m`). Despite
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

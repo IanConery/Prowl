@@ -22,9 +22,9 @@
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place the 18-gun Royal Navy *Cruizer*-class brig-sloop *HMS Persian* off the southwestern margin of Silver Bank north of Hispaniola:
+The search posterior places the 18-gun Royal Navy *Cruizer*-class brig-sloop *HMS Persian* off the southwestern margin of Silver Bank north of Hispaniola:
 
 1. **1813 Court-Martial Current Set & Jettisoned Refloating**: Both the October 1813 Admiralty court-martial aboard *HMS Goliath* and June 1813 NOAA ICOADS shipboard wind logs confirm brisk easterly trades (`~7 m/s`) paired with a strong southerly set across Silver Bank. After striking the coral heads on June 16, 1813 and jettisoning her 32-pounder carronades to refloat, *Persian*'s bilged `30.5 m` hull drifted west-southwestward off the shallow bank before foundering while all 120 crew took to the boats.
 2. **Reef-Edge to Slope Transition**: Combining S-57 coral bank polygons with progressive flooding places the primary hull touchdown off the leeward bank edge (`60–250 m` depth), downstream of the initial coral impact scatter.
@@ -59,6 +59,6 @@ Coral bank margin transitioning into deeper carbonate talus (`45–260 m`). Spli
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

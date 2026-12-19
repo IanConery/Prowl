@@ -80,7 +80,7 @@ def _parse_args() -> argparse.Namespace:
         default=None,
         help="Optional directory to write standard atlas/GeoJSON/summary artifacts when --html/--geojson/--summary-json are omitted.",
     )
-    p.add_argument("--title", type=str, default="Stochastic Marine Drift — Shipwreck Search Atlas")
+    p.add_argument("--title", type=str, default="PROWL — Shipwreck Search Atlas")
     return p.parse_args()
 
 

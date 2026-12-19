@@ -22,9 +22,9 @@
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place the vanished `5,788 GRT` molasses tanker *SS Cubadist* along the western Gulf Stream wall northeast of her February 29, 1920 wireless report (`111 nmi` SSW of Diamond Shoals Lightship):
+The search posterior places the vanished `5,788 GRT` molasses tanker *SS Cubadist* along the western Gulf Stream wall northeast of her February 29, 1920 wireless report (`111 nmi` SSW of Diamond Shoals Lightship):
 
 1. **2.2-Knot Gulf Stream Core & Dense Liquid Cargo**: Fully laden with `1,600,000 gallons` of blackstrap molasses (`11,400 t` displacement, `8.2 m` draft, only `3.4 m` freeboard), *Cubadist* had minimal reserve buoyancy when a severe winter gale overtook her along the `~1.15 m/s` NE-flowing Gulf Stream jet—matching the structural midships breakup of her sister tanker *SS Mielero* one month earlier.
 2. **Consistency with the *Lake Elizabeth* Debris Sighting**: Northeastward storm winds and Gulf Stream advection carry disabled tankers and upper-works debris rapidly toward Cape Hatteras, explaining why floating bridge woodwork and fire buckets appeared `50 miles` NE of Diamond Shoals while the heavy steel hull plunged to the `650–950 m` Blake/Carolina slope far upstream.
@@ -58,6 +58,6 @@ Upper continental slope under the Gulf Stream axis (`600–1,000 m`). Recommend 
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

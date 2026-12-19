@@ -171,7 +171,7 @@ def build_pipeline_commands(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Reproduce public NOAA, Wikidata, and OpenStreetMap datasets for Stochastic Marine Drift."
+        description="Reproduce public NOAA, Wikidata, and OpenStreetMap datasets for PROWL."
     )
     parser.add_argument("--force", action="store_true", help="Re-download raw data even if cached locally.")
     parser.add_argument("--skip-drifters", action="store_true", help="Skip NOAA GDP drifter download and pairing.")

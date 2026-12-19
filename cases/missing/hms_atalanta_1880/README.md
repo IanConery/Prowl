@@ -22,13 +22,13 @@ Royal Navy 26-gun sailing training frigate (ex-HMS Juno, 923 tons burthen) that 
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place *HMS Atalanta* northeast of Bermuda along her initial Falmouth homeward departure track, caught inside the severe early-February 1880 North Atlantic extratropical storm sequence:
+The search posterior places *HMS Atalanta* northeast of Bermuda along her initial Falmouth homeward departure track, caught inside the severe early-February 1880 North Atlantic extratropical storm sequence:
 
 1. **3-Hourly NOAA 20CRv3 1880 Winter Gale Forcing**: Three-hourly 20CRv3 atmospheric reanalysis for February 1–3, 1880 resolves strong SW-to-W gale winds (`8 m` seas) rotating across the Bermuda-to-Azores sailing lane shortly after *Atalanta* cleared St. George's on January 31.
 2. **Square-Rigged Training Frigate Windage & Stability**: As a `40 m`, `1,050 t` wooden 26-gun frigate (`30 m` mast height, `R_w \approx 1.35`) criticised in the 1880 Admiralty inquiry for heavy rolling at steep angles, dismasting or broaching in crossed post-frontal swell drives a northeastward dead-drift envelope centered near `32.56°N, 63.94°W`.
-3. **Tier-3 Uncertainty Honesty**: With zero recovered floating wreckage, my model relies on forward storm kinematics + paired-wreck inverse verification (`70.1%` area reduction from the `55 nmi` naive departure circle, leaving a `~9,759 km²` deep-ocean corridor reflecting genuine multi-day Tier-3 timing uncertainty).
+3. **Tier-3 Uncertainty Bounds**: With zero recovered floating wreckage, localization relies on forward storm kinematics + paired-wreck inverse verification (`62.1%` area reduction from the `55 nmi` naive departure circle, leaving a `~12,347 km²` deep-ocean corridor reflecting multi-day Tier-3 timing uncertainty).
 
 ### Field Survey & Acoustic Considerations
 
@@ -59,6 +59,6 @@ Deep Bermuda Rise (`3,500–4,200 m`). Because wooden hull planks degrade over 1
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

@@ -22,9 +22,9 @@
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place *Nuestra Señora del Juncal*—flagship of the 1631 New Spain Fleet carrying over one million pesos in bullion and dyes—on the outer Campeche Bank shelf north-northwest of Cayo Arcas:
+The search posterior places *Nuestra Señora del Juncal*—flagship of the 1631 New Spain Fleet carrying over one million pesos in bullion and dyes—on the outer Campeche Bank shelf north-northwest of Cayo Arcas:
 
 1. **Dismasted *Norte* Cyclone Drift**: Survivor depositions in *AGI México 360* record that the `600-tonelada` *Capitana* cut away her mainmast before foundering roughly `8 Spanish leagues` (`~27 nmi`) north of *Bajo de las Arcas*. Dismasting drops aerodynamic rig windage sharply while waterlogging (`4.8 m` draft, `dense_bullion_ore` cargo) locks the heavy galleon into the southward Campeche *norte* surge.
 2. **Bidirectional Closure with the 39 Survivors' Launch**: Rewinding the launch carrying the 39 survivors—which drove south-southwestward onto the Cayo Arcas / Campeche reefs over ~16 hours—intersects the forward heavy-galleon foundering cloud along the `35–65 m` outer Campeche Bank terrace, tightening the search footprint substantially over the naive 8-league bearing arc.
@@ -59,6 +59,6 @@ Outer Campeche Bank carbonate-mud and patch-reef shelf (`35–70 m`). Ideal for 
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

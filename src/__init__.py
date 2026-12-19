@@ -1,1 +1,1 @@
-"""Stochastic Marine Drift (SMD) package."""
+"""PROWL (Probabilistic Ocean Wreck Localization) package."""

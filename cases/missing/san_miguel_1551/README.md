@@ -22,12 +22,12 @@
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place the 1551 New Spain treasure *nao* *San Miguel* along the outer carbonate reef shelf off northern Hispaniola between Puerto Plata and Monte Cristi:
+The search posterior places the 1551 New Spain treasure *nao* *San Miguel* along the outer carbonate reef shelf off northern Hispaniola between Puerto Plata and Monte Cristi:
 
 1. **High-Castled 16th-Century *Nao* Windage**: A `200-tonelada` (`23.0 m` hull, `15.0 m` keel) early colonial *nao* with high fore- and sterncastles (`20.5 m` standing rig) develops severe leeward leeway under strong ENE-to-NE spring gale winds sweeping the Old Bahama / Hispaniola exit.
-2. **CUDEM/CRM Outer Fringing-Reef Grounding & Crew Survival**: Because historical dispatches record zero loss of life and partial colonial salvage after the April 29, 1551 wrecking, my bathymetric grounding physics (`3.4 m` draft + `-0.35 m` 16th-century sea-level offset) arrest particles along the `8–45 m` outer barrier-reef spur-and-groove terrace rather than over the steep `1,500+ m` Hispaniola Trench drop-off immediately seaward.
+2. **Outer Fringing-Reef Grounding & Crew Survival**: Because historical dispatches record zero loss of life and partial colonial salvage after the April 29, 1551 wrecking, bathymetric grounding physics (`3.4 m` draft + `-0.35 m` 16th-century sea-level offset) arrest particles along the `8–45 m` outer barrier-reef spur-and-groove terrace rather than over the steep `1,500+ m` Hispaniola Trench drop-off immediately seaward.
 
 ### Field Survey & Acoustic Considerations
 
@@ -59,6 +59,6 @@ High-energy northern Dominican carbonate reef terrace (`10–45 m`). Towed marin
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

@@ -1392,7 +1392,7 @@ def render_web_explorer_html(
     out_html_path: str | Path,
     forensic_map: Optional[Mapping[str, Dict[str, str]]] = None,
     git_revision: str = "HEAD",
-    title: str = "Stochastic Marine Drift — Interactive Shipwreck & Storm Explorer",
+    title: str = "PROWL — Interactive Shipwreck & Storm Explorer",
 ) -> Path:
     """Build a zero-backend static interactive web explorer HTML bundle."""
     fmap = forensic_map or {}

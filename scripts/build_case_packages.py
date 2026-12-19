@@ -6,7 +6,7 @@ For each case folder containing `dossier.yaml`, generates:
     alternative hypotheses, prior negative-survey boxes, downstream debris clue, 50%/80%/95% HPD
     contours, and MAP search peak.
   - `search_map.html` — Standalone interactive Leaflet map for that specific wreck.
-  - `README.md` — First-person forensic narrative explaining why the physics and archival clues
+  - `README.md` — Forensic localization narrative explaining why the physics and archival clues
     concentrate the wreck in that location, alongside vessel parameters and provenance stamp.
 """
 
@@ -37,11 +37,11 @@ from src.modules.coastline import get_cached_coastline_mask
 from src.utils.geo import METERS_PER_DEGREE_LAT
 from src.utils.map_viewer import render_search_map_html
 
-# Case-specific first-person forensic narratives explaining WHY the physics & clues point to each zone.
+# Case-specific forensic narratives explaining WHY the physics & clues point to each zone.
 CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     "plate_fleet_1715_consort": {
         "why_here": (
-            "I place this unlocated 650-ton 1715 *Flota* consort along the outer Sebastian–Vero barrier "
+            "The search posterior concentrates this unlocated 650-ton 1715 *Flota* consort along the outer Sebastian–Vero barrier "
             "reef platform rather than inside the heavily salvaged inner surf zone for three physical reasons:\n\n"
             "1. **High-Poop Galleon Windage vs. Onshore Hurricane Surge**: With `38.0 m` hull length, `3.6 m` "
             "freeboard, and `26.0 m` standing rig height ($R_w \\approx 1.39$), the July 31, 1715 hurricane's "
@@ -64,7 +64,7 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "marine_sulphur_queen_1963": {
         "why_here": (
-            "I place the main hull of *SS Marine Sulphur Queen* along the outer continental slope southwest of "
+            "The search posterior places the main hull of *SS Marine Sulphur Queen* along the outer continental slope southwest of "
             "Dry Tortugas—upstream of where her floating debris emerged near Key West—based on bidirectional "
             "closure between her missed February 4, 1963 radio check-in and the February 20 USCG debris recovery:\n\n"
             "1. **Sub-Daily Frontal Gale & Gulf Stream Shear**: In early February 1963, a strong winter frontal "
@@ -88,7 +88,7 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "uss_sea_hawk_1919": {
         "why_here": (
-            "I place *USS Sea Hawk (SP-2365)* west-southwest of Key West along the Hawk Channel / outer reef "
+            "The search posterior places *USS Sea Hawk (SP-2365)* west-southwest of Key West along the Hawk Channel / outer reef "
             "margin between Sand Key and the Marquesas Keys:\n\n"
             "1. **Moving 1919 Category-4 IBTrACS Eye Passage**: The September 9–10, 1919 Florida Keys Hurricane "
             "tracked WNW directly south of Key West and Dry Tortugas with sustained winds exceeding `55 m/s`. "
@@ -107,7 +107,7 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "uss_cyclops_1918": {
         "why_here": (
-            "I place *USS Cyclops (AC-4)* west-northwest of her projected Barbados–Baltimore Great Circle "
+            "The search posterior places *USS Cyclops (AC-4)* west-northwest of her projected Barbados–Baltimore Great Circle "
             "crossing north of the Puerto Rico Trench based on heavy-ore hull physics and March 1918 reanalysis:\n\n"
             "1. **Dense Manganese Ore Loading & Asymmetric Trim**: Carrying `~10,800 tons` of dense manganese "
             "ore (`19,360 t` displacement, `L/B = 8.34`) with a reported cracked starboard cylinder reducing "
@@ -129,7 +129,7 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "ss_sylvia_l_ossa_1976": {
         "why_here": (
-            "I place *SS Sylvia L. Ossa* roughly `145–155 nmi` west-southwest of Bermuda—southwest of where "
+            "The search posterior places *SS Sylvia L. Ossa* roughly `145–155 nmi` west-southwest of Bermuda—southwest of where "
             "the US Coast Guard recovered her empty lifeboat and oil slick on October 17, 1976:\n\n"
             "1. **Hourly October 1976 ERA5 Extratropical Gale**: Hourly ERA5 wind fields confirm an intense "
             "SW-to-NE gale (`8.5 m` waves, steep crossed swell) sweeping across *Sylvia L. Ossa*'s westbound/NW "
@@ -137,8 +137,8 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
             "2. **Reverse Backtracking of the Oct 17 Lifeboat & Slick**: Because the lifeboat and surface "
             "debris drifted northeastward for ~20 hours under strong SW gale winds and Stokes drift before "
             "USCG aircraft sighted them at `32.35°N, 67.10°W`, rewinding that sighting backward intersects the "
-            "forward heavy-ore bulk-carrier drift cloud cleanly near `32.07°N, 67.44°W`—shrinking the search "
-            "zone by **`87.5%`**.\n"
+            "forward heavy-ore bulk-carrier drift cloud cleanly near `32.20°N, 67.50°W`—shrinking the search "
+            "zone by **`86.4%`**.\n"
             "3. **5,000 m Abyssal Glide & Slender-Hull Breakup**: At `179.8 m` length (`22,500 t`, `dense_bullion_ore`), "
             "rapid flooding of forward ore holds in `5,035 m` water produces a compact abyssal debris field "
             "displaced ~1–2 km laterally during the 20-minute plunge."
@@ -150,7 +150,7 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "hms_atalanta_1880": {
         "why_here": (
-            "I place *HMS Atalanta* northeast of Bermuda along her initial Falmouth homeward departure track, "
+            "The search posterior places *HMS Atalanta* northeast of Bermuda along her initial Falmouth homeward departure track, "
             "caught inside the severe early-February 1880 North Atlantic extratropical storm sequence:\n\n"
             "1. **3-Hourly NOAA 20CRv3 1880 Winter Gale Forcing**: Three-hourly 20CRv3 atmospheric reanalysis "
             "for February 1–3, 1880 resolves strong SW-to-W gale winds (`8 m` seas) rotating across the "
@@ -159,9 +159,9 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
             "frigate (`30 m` mast height, `R_w \\approx 1.35`) criticised in the 1880 Admiralty inquiry for "
             "heavy rolling at steep angles, dismasting or broaching in crossed post-frontal swell drives a "
             "northeastward dead-drift envelope centered near `32.56°N, 63.94°W`.\n"
-            "3. **Tier-3 Uncertainty Honesty**: With zero recovered floating wreckage, my model relies on "
-            "forward storm kinematics + paired-wreck inverse verification (`70.1%` area reduction from the "
-            "`55 nmi` naive departure circle, leaving a `~9,759 km²` deep-ocean corridor reflecting genuine "
+            "3. **Tier-3 Uncertainty Bounds**: With zero recovered floating wreckage, localization relies on "
+            "forward storm kinematics + paired-wreck inverse verification (`62.1%` area reduction from the "
+            "`55 nmi` naive departure circle, leaving a `~12,347 km²` deep-ocean corridor reflecting "
             "multi-day Tier-3 timing uncertainty)."
         ),
         "survey_notes": (
@@ -172,13 +172,13 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "san_miguel_1551": {
         "why_here": (
-            "I place the 1551 New Spain treasure *nao* *San Miguel* along the outer carbonate reef shelf off "
+            "The search posterior places the 1551 New Spain treasure *nao* *San Miguel* along the outer carbonate reef shelf off "
             "northern Hispaniola between Puerto Plata and Monte Cristi:\n\n"
             "1. **High-Castled 16th-Century *Nao* Windage**: A `200-tonelada` (`23.0 m` hull, `15.0 m` keel) "
             "early colonial *nao* with high fore- and sterncastles (`20.5 m` standing rig) develops severe "
             "leeward leeway under strong ENE-to-NE spring gale winds sweeping the Old Bahama / Hispaniola exit.\n"
-            "2. **CUDEM/CRM Outer Fringing-Reef Grounding & Crew Survival**: Because historical dispatches "
-            "record zero loss of life and partial colonial salvage after the April 29, 1551 wrecking, my "
+            "2. **Outer Fringing-Reef Grounding & Crew Survival**: Because historical dispatches "
+            "record zero loss of life and partial colonial salvage after the April 29, 1551 wrecking, "
             "bathymetric grounding physics (`3.4 m` draft + `-0.35 m` 16th-century sea-level offset) arrest "
             "particles along the `8–45 m` outer barrier-reef spur-and-groove terrace rather than over the "
             "steep `1,500+ m` Hispaniola Trench drop-off immediately seaward."
@@ -191,7 +191,7 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "nuestra_senora_del_juncal_1631": {
         "why_here": (
-            "I place *Nuestra Señora del Juncal*—flagship of the 1631 New Spain Fleet carrying over one million "
+            "The search posterior places *Nuestra Señora del Juncal*—flagship of the 1631 New Spain Fleet carrying over one million "
             "pesos in bullion and dyes—on the outer Campeche Bank shelf north-northwest of Cayo Arcas:\n\n"
             "1. **Dismasted *Norte* Cyclone Drift**: Survivor depositions in *AGI México 360* record that the "
             "`600-tonelada` *Capitana* cut away her mainmast before foundering roughly `8 Spanish leagues` "
@@ -211,7 +211,7 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "santisima_trinidad_1711": {
         "why_here": (
-            "I place the 1711 *Santísima Trinidad* along the steep northern Cuban insular slope east of Havana:\n\n"
+            "The search posterior places the 1711 *Santísima Trinidad* along the steep northern Cuban insular slope east of Havana:\n\n"
             "1. **Opposing Hurricane Eyewall Winds vs. Florida Current Entrance**: During the late-September "
             "1711 Havana hurricane (*AGI Santo Domingo 377*), ferocious northeasterly cyclone winds drove the "
             "`480-tonelada` square-rigged warship southwestward against an east-northeastward `0.55 m/s` "
@@ -228,7 +228,7 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "hms_persian_1813": {
         "why_here": (
-            "I place the 18-gun Royal Navy *Cruizer*-class brig-sloop *HMS Persian* off the southwestern margin "
+            "The search posterior places the 18-gun Royal Navy *Cruizer*-class brig-sloop *HMS Persian* off the southwestern margin "
             "of Silver Bank north of Hispaniola:\n\n"
             "1. **1813 Court-Martial Current Set & Jettisoned Refloating**: Both the October 1813 Admiralty "
             "court-martial aboard *HMS Goliath* and June 1813 NOAA ICOADS shipboard wind logs confirm brisk "
@@ -248,7 +248,7 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "ss_cubadist_1920": {
         "why_here": (
-            "I place the vanished `5,788 GRT` molasses tanker *SS Cubadist* along the western Gulf Stream wall "
+            "The search posterior places the vanished `5,788 GRT` molasses tanker *SS Cubadist* along the western Gulf Stream wall "
             "northeast of her February 29, 1920 wireless report (`111 nmi` SSW of Diamond Shoals Lightship):\n\n"
             "1. **2.2-Knot Gulf Stream Core & Dense Liquid Cargo**: Fully laden with `1,600,000 gallons` of "
             "blackstrap molasses (`11,400 t` displacement, `8.2 m` draft, only `3.4 m` freeboard), *Cubadist* "
@@ -267,7 +267,7 @@ CASE_FORENSIC_NARRATIVES: Dict[str, Dict[str, str]] = {
     },
     "im_alone_1929": {
         "why_here": (
-            "I place the Prohibition rum-running schooner *I'm Alone* on the deep central Gulf of Mexico abyssal "
+            "The search posterior places the Prohibition rum-running schooner *I'm Alone* on the deep central Gulf of Mexico abyssal "
             "floor roughly `215 miles` south of Marsh Island, Louisiana:\n\n"
             "1. **Daily NOAA 20CRv3 Gale Verification of *USCGC Dexter*'s Log**: Daily March 22, 1929 20CRv3 "
             "reanalysis independently reconstructs `11.0 m/s` (`21.4 kt`) SSE winds and `2.6 m` seas at the "
@@ -433,8 +433,8 @@ def _build_case_readme(
     narr = CASE_FORENSIC_NARRATIVES.get(dossier.case_id, {})
     why_here = narr.get(
         "why_here",
-        "I combine forward storm-drift kinematics, 3D bathymetric/water-column termination, and paired-wreck "
-        "inverse seafloor verification to isolate the highest-probability resting corridor.",
+        "Forward storm-drift kinematics, 3D bathymetric/water-column termination, and paired-wreck "
+        "inverse seafloor verification isolate the highest-probability resting corridor.",
     )
     survey_notes = narr.get(
         "survey_notes",
@@ -516,7 +516,7 @@ def _build_case_readme(
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
 {why_here}
 
@@ -548,7 +548,7 @@ def _build_case_readme(
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `{run_date_utc}` |
-| **Repository Revision** | `stochastic-marine-drift@{git_rev}` |
+| **Repository Revision** | `prowl@{git_rev}` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `{num_particles}` Monte Carlo particles (`dt = 300 s`, `seed = {seed}`) |
 """
@@ -585,7 +585,7 @@ def main(argv: list[str] | None = None) -> int:
         render_search_map_html(
             {dossier.case_id: res},
             html_path,
-            title=f"SMD Case Dossier — {dossier.vessel_name} ({dossier.year})",
+            title=f"PROWL Case Dossier — {dossier.vessel_name} ({dossier.year})",
         )
 
         md_path = case_dir / "README.md"

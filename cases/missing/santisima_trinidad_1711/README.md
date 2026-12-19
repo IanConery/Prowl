@@ -22,9 +22,9 @@
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place the 1711 *Santísima Trinidad* along the steep northern Cuban insular slope east of Havana:
+The search posterior places the 1711 *Santísima Trinidad* along the steep northern Cuban insular slope east of Havana:
 
 1. **Opposing Hurricane Eyewall Winds vs. Florida Current Entrance**: During the late-September 1711 Havana hurricane (*AGI Santo Domingo 377*), ferocious northeasterly cyclone winds drove the `480-tonelada` square-rigged warship southwestward against an east-northeastward `0.55 m/s` Florida Straits boundary current, generating steep breaking cross-seas.
 2. **Narrow Cuban Shelf Break**: Because the northern Cuban shelf drops from `20 m` to `>1,000 m` within a few kilometers of shore, crippled hulls that miss the immediate coastal reef founder along the `200–1,100 m` bathyal slope where paired-wreck inverse verification bounds subsurface plunge dispersion.
@@ -58,6 +58,6 @@ Steep carbonate escarpment and bathyal slope (`150–1,100 m`) east of Havana. R
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

@@ -1,18 +1,17 @@
 # Datasets, Validation Protocols & Empirical Benchmarks
 
-I compiled this reference to document every public dataset, anti-leakage cross-validation rule, historical benchmark result, hyperparameter sweep, and unfound-shipwreck projection in **Stochastic Marine Drift (SMD)**.
+Observational dataset inventory, anti-leakage cross-validation protocols, historical benchmark results, hyperparameter sweeps, and unfound-shipwreck projections for **PROWL** (**PR**obabilistic **O**cean **W**reck **L**ocalization).
 
-* For a general-audience tour, start with [README.md](../README.md) and the [Plain-English Domain Primer & Glossary](domain_primer_and_glossary.md).
-* For setup and CLI commands, see the [Technical Runbook](runbook.md).
-* For physical equations and statistical derivations, see [Methodology](methodology.md).
+* **Overview & Terminology:** [README.md](../README.md) · [Domain Primer & Glossary](domain_primer_and_glossary.md) · [Technical Runbook](runbook.md)
+* **Equations & Derivations:** [Methodology](methodology.md)
 
 ---
 
-## 1. Public Datasets & Provenance (100% Free, Zero API Keys)
+## 1. Public Datasets & Provenance (No API Keys Required)
 
-I fetch and build all environmental grids, hurricane archives, drifter buoy tracks, and shipwreck catalogs reproducibly via [`scripts/reproduce_data.py`](../scripts/reproduce_data.py) and [`scripts/fetch_water_column_and_surge_data.py`](../scripts/fetch_water_column_and_surge_data.py). None of these sources require a paid subscription or API token.
+All environmental grids, cyclone records, drifter buoy tracks, and shipwreck catalogs are fetched and built via [`scripts/reproduce_data.py`](../scripts/reproduce_data.py) and [`scripts/fetch_water_column_and_surge_data.py`](../scripts/fetch_water_column_and_surge_data.py).
 
-| Dataset | Public Sources | Spatial / Temporal Scope | Scale & Resolution | How I Use It |
+| Dataset | Public Sources | Spatial / Temporal Scope | Scale & Resolution | Modeling Role |
 | :--- | :--- | :--- | :--- | :--- |
 | **Multi-Source Shipwreck Catalog** | NOAA ENC Direct (`3,364`), NOAA AWOIS (`1,731`), OpenStreetMap (`237`), Wikipedia (`227`), Wikidata (`81`), BOEM Deep-Water ROV (`7`) | Caribbean, Gulf of Mexico & Western Atlantic ($9^\circ\text{N}\text{–}35^\circ\text{N}$, $98^\circ\text{W}\text{–}55^\circ\text{W}$) | **`5,647`** deduplicated wrecks (`1,060` corroborated across $\ge 2$ registries; **`1,109`** directly sounded; **`4,339`** NOAA S-57 hazard-classified) | Haversine `DBSCAN` hazard corridors, `PCA + k-means` physical regimes, spatial-block depth residual regression, NOAA S-57 hazard classification |
 | **Archival Historical Vessel Cohort** | Wikimedia XML archive + structured extraction, NOAA enrichment & public AGI (*Carrera de Indias*) index | 1500s–2020s regional casualties & near-misses | **`783`** archival vessels (`590` train / `193` test) + `13` AGI/PARES *Flota* loss records | Pre-loss foundering survival model (`563` natural casualties: `421` train / `142` test), casualty-fate classification, dossier drafting |
@@ -25,7 +24,7 @@ I fetch and build all environmental grids, hurricane archives, drifter buoy trac
 
 ### 1.1 Cached 3D Water-Column, Storm-Surge, Non-U.S. Reef & Colonial Archive Files (`data/raw/environmental/`)
 
-Fetched directly by [`scripts/fetch_water_column_and_surge_data.py`](../scripts/fetch_water_column_and_surge_data.py) (`20.2 MB` total on disk):
+Fetched via [`scripts/fetch_water_column_and_surge_data.py`](../scripts/fetch_water_column_and_surge_data.py) (`20.2 MB` total on disk):
 
 | Local File | Public Endpoint | Verified Contents | Active Module |
 | :--- | :--- | :--- | :--- |
@@ -40,28 +39,28 @@ Fetched directly by [`scripts/fetch_water_column_and_surge_data.py`](../scripts/
 
 ---
 
-## 2. Anti-Leakage & Out-of-Sample Validation Rules
+## 2. Anti-Leakage & Out-of-Sample Evaluation Design
 
-Geospatial and historical search models can look artificially accurate if neighboring points or post-discovery facts leak into training. I enforce four strict anti-leakage boundaries across the codebase:
+Geospatial and historical search models suffer from spatial autocorrelation and post-discovery target leakage if resting-site attributes enter training features. Four anti-leakage boundaries are enforced across every evaluation task:
 
 1. **Three-Way Split of the 78 Paired Found Wrecks:**
    * `55` `calibration` wrecks (`39 SPS` + `16 LKP`, `2.0–1,960 m` depth) fit `InverseBacktrackModel`.
-   * All `10` `curated_benchmark` wrecks (`cases/benchmarks/*.yaml`) and all `13` `blind_holdout` NOAA AWOIS survey wrecks are **100% excluded** from parameter fitting and uncertainty calibration.
+   * All `10` `curated_benchmark` wrecks (`cases/benchmarks/*.yaml`) and all `13` `blind_holdout` NOAA AWOIS survey wrecks are **excluded** from parameter fitting and uncertainty calibration.
 2. **Surface-Anchor Environmental Lookups Only:**
-   * During both calibration and search, winds, currents, hurricane distances, and water depths are queried strictly at the reported surface anchor (`LKP`/`SPS`) or along simulated trajectories—never at the ground-truth wreck coordinate.
+   * During calibration and search, winds, currents, hurricane distances, and water depths are queried strictly at the reported surface anchor (`LKP`/`SPS`) or along simulated trajectories—never at the ground-truth wreck coordinate.
 3. **Strictly Pre-Loss Survival & Fate Predictors:**
-   * `DynamicFounderingModel` excludes combat sinkings, deliberate scuttlings, and all benchmark/holdout ships, and trains solely on pre-loss wave energy, freeboard, and cumulative storm stress—omitting resting-site water depth so deep bathymetry cannot trigger sinking.
-   * My casualty-fate classifiers report a **Strictly Pre-Loss Regime** (hull geometry, era, and basin storm rate only) alongside a **Site-Context Regime** (adding corridor depth and coast distance), while always dropping post-loss `cause_of_loss`.
+   * `DynamicFounderingModel` excludes combat sinkings, deliberate scuttlings, and benchmark/holdout ships, training solely on pre-loss wave energy, freeboard, and cumulative storm stress while omitting resting-site water depth.
+   * Casualty-fate classifiers report a **Strictly Pre-Loss Regime** (hull geometry, era, and basin storm rate only) alongside a **Site-Context Regime** (adding corridor depth and coast distance), while always excluding post-loss `cause_of_loss`.
 4. **Grouped, Spatial-Block & Temporal Cross-Validation:**
    * **Ocean Drifters (`6,004` legs / `226` buoys):** 5-fold `GroupKFold(drifter_id)` keeps every buoy 100% in train (`170` buoys / `4,541` legs) or 100% in test (`56` unseen buoys / `1,463` legs).
    * **Sounded Bathymetry (`1,109` wrecks) & NOAA S-57 Hazard (`4,339` wrecks):** Outer `1° × 1°` geographic spatial-block `GroupKFold` (fitting `StandardScaler → PCA → k-means` strictly inside each fold and excluding raw lat/lon coordinates) prevents co-located harbor memorization.
-   * **Time-Series & Convoy GNN:** Strict chronological cutoffs (`1950–2014` train $\rightarrow$ `2015–2025` holdout on IBTrACS monthly ACE; pre-2010 train $\rightarrow$ post-2010 holdout on Convoy GAT storm crossings).
+   * **Time-Series & Convoy GNN:** Chronological cutoffs (`1950–2014` train $\rightarrow$ `2015–2025` holdout on IBTrACS monthly ACE; pre-2010 train $\rightarrow$ post-2010 holdout on Convoy GAT storm crossings).
 
 ---
 
 ## 3. Withheld Historical Shipwreck Benchmark Suite (`N = 10`, 1622–2015)
 
-Evaluated via [`src/models/validation.py`](../src/models/validation.py) at **`num_particles = 300`**, **`dt_seconds = 300.0` (`5 min`)**, `rng_seed = 42`, completely blind to ground-truth wreck sites during simulation and spatial closure:
+Evaluated via [`src/models/validation.py`](../src/models/validation.py) at **`num_particles = 300`**, **`dt_seconds = 300.0` (`5 min`)**, `rng_seed = 42`, blind to ground-truth wreck sites during simulation and spatial closure:
 
 * **95% HPD Contour Containment:** **`10 / 10` (`100.0%`)**
 * **80% HPD Contour Containment:** **`9 / 10` (`90.0%`)**
@@ -85,7 +84,7 @@ Evaluated via [`src/models/validation.py`](../src/models/validation.py) at **`nu
 
 ### 3.1 Four-Way Coupling Ablation (`N = 300` Particles, 10 Historical Benchmarks)
 
-To verify that each coupled model component earns its complexity—and to confirm why I do *not* apply the open-ocean drifter buoy residual model directly to coastal shipwrecks—I ran a controlled 4-way ablation across the 10 historical benchmarks (`seed = 42`):
+Controlled ablation across the 10 historical benchmarks (`seed = 42`) isolating survival modeling, inverse verification, and open-ocean buoy residual transfer:
 
 | Engine Configuration | 95% HPD | 80% HPD | 50% Core | Mean SAR | Mean Peak Error | Seafloor Termination |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -94,17 +93,17 @@ To verify that each coupled model component earns its complexity—and to confir
 | **Physics + Foundering Survival + Paired-Wreck Inverse Check (Default, `w = 0.35`)** | **`100.0%`** | **`90.0%`** | **`60.0%`** | **`81.3%`** | **`8.43 km`** | **`77.2%`** |
 | Physics + Foundering Survival + Pelagic GDP Buoy Residual (Domain Mismatch Check) | `100.0%` | `90.0%` | `40.0%` | `79.8%` | `8.66 km` | `75.3%` |
 
-Adding the pre-loss foundering survival model and the 55-wreck calibrated inverse seafloor check lifts 50%-core containment from `40%` $\rightarrow$ `50%` $\rightarrow$ **`60%`** and achieves the lowest mean localization error (**`8.43 km`**), whereas applying a residual corrector trained on `15 m`-drogued open-ocean buoys slightly degrades shallow reef-grounding precision (`8.66 km`) due to coastal-vs.-pelagic domain mismatch.
+Adding pre-loss foundering survival and 55-wreck inverse verification lifts 50%-core containment from `40%` $\rightarrow$ `50%` $\rightarrow$ **`60%`** and achieves the lowest mean peak error (**`8.43 km`**), whereas applying a residual corrector trained on `15 m`-drogued open-ocean buoys degrades coastal reef precision (`8.66 km`) due to pelagic-vs.-littoral domain mismatch.
 
 ---
 
 ## 4. Strictly Blind NOAA AWOIS Hydrographic Holdouts (`N = 13`)
 
-I held out thirteen hydrographically surveyed NOAA AWOIS wrecks (wire-drag, multibeam, and side-scan sonar sites paired with Coast Guard / naval casualty fixes and date-specific ERA5 / ERA5-Wave winds) completely untouched during model development and evaluated them with zero downstream debris clues (`run_blind_paired_benchmark`):
+Thirteen hydrographically surveyed NOAA AWOIS wrecks (wire-drag, multibeam, and side-scan sonar sites paired with Coast Guard / naval casualty fixes and date-specific ERA5 / ERA5-Wave winds) were withheld from development and evaluated with zero downstream debris clues (`run_blind_paired_benchmark` at `num_particles = 300`):
 
 * **95% / 80% / 50% HPD Containment:** **`13 / 13` (`100.0%`)**
-* **Blind Localization Peak Error:** **`1.98 km` mean / `1.09 km` median** (**`1.84 km`** inverse backtrack error vs. `1.94 km` naive zero-drift)
-* **Mean Search Area Reduction:** **`53.1%`**
+* **Blind Localization Mean Peak Error:** **`1.83 km`** (**`1.84 km`** standalone inverse backtrack error vs. `1.94 km` naive zero-drift)
+* **Mean Search Area Reduction:** **`54.8%`**
 
 ---
 
@@ -119,7 +118,7 @@ Fitted on `55` non-benchmark, non-holdout wrecks (`39 SPS` + `16 LKP`, `2.0–1,
   * Fallback column current scaling: `beta_subsurface = 0.5454` (superseded by 3D WOA23 baroclinic + Argo `1,000 m` column velocity when available)
   * Rapid-plunge SPS uncertainty base: `sps_sigma_base_m = 1,396.7 m` (`1.04 km` median observed seafloor-to-SPS offset across the 39 calibration SPS pairs)
 * **Out-of-Sample Origin Reconstruction:**
-  * **Leave-One-Wreck-Out CV (`16` LKP calibration pairs):** Cuts surface-origin error from `6.28 km` (zero-drift assumption) to **`2.46 km` median / `3.95 km` mean** (`-60.8%` median reduction).
+  * **Leave-One-Wreck-Out CV (`16` LKP calibration pairs):** Reduces surface-origin error from `6.28 km` (zero-drift baseline) to **`2.46 km` median / `3.95 km` mean** (`-60.8%` median reduction).
   * **Cross-Century Transfer (20th-Century Steel $\rightarrow$ Pre-1900 Wooden/Iron):** Trained strictly on `modern_20c` steel ships and tested blind on `4` non-benchmark `historical_pre1900` vessels via shared $R_w$ and mass geometry, lowering mean error from `5.83 km` to **`4.90 km`** (`-16.0%`).
 
 ---
@@ -149,7 +148,7 @@ Generated via [`scripts/build_case_packages.py`](../scripts/build_case_packages.
 
 ### 7.1 24-Hour NOAA Ocean Drifter Trajectory Prediction (`6,004` legs / `226` buoys; `1,463` unseen test legs across `56` held-out buoys)
 
-Evaluated strictly under 5-fold `GroupKFold(drifter_id)`:
+Evaluated under 5-fold `GroupKFold(drifter_id)`:
 
 | Model Variant | Mean 24h Error (km) | Median Error (km) | 95th Percentile Error (km) | RMSE (km) | Out-of-Sample $R^2$ | Reduction vs. Zero-Drift |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -175,8 +174,8 @@ Evaluated strictly under 5-fold `GroupKFold(drifter_id)`:
 ### 7.3 Clustering, Cyclone Time-Series, Classifiers & GNN Benchmarks
 
 * **Unsupervised Spatial Corridors & Regimes (`5,647` wrecks):**
-  * Haversine `DBSCAN` (`eps = 35 km`, `min_samples = 15`): discovers **`11`** dense coastal/reef shipwreck corridors while isolating **`701`** (`12.4%`) open-ocean wrecks as unforced pelagic points (`-1`).
-  * Train-fitted `StandardScaler → PCA → k-means`: **`5`** principal components capture **`97.1%`** variance (crossing my `≥90%` threshold, where `4` PCs = `89.1%`), partitioned into **`k = 5`** physical casualty regimes.
+  * Haversine `DBSCAN` (`eps = 35 km`, `min_samples = 15`): identifies **`11`** coastal/reef shipwreck corridors while isolating **`701`** (`12.4%`) open-ocean wrecks as unforced pelagic points (`-1`).
+  * Train-fitted `StandardScaler → PCA → k-means`: **`5`** principal components capture **`97.1%`** variance (exceeding the `90%` retention threshold, vs. `89.1%` at `4` PCs), partitioned into **`k = 5`** physical casualty regimes.
 * **Monthly Tropical Cyclone Energy (`1950–2014` train $\rightarrow$ `2015–2025` 1-step rolling holdout, `132` unseen months, $\log(1 + \text{ACE})$):**
   * ADF stationarity test on deseasonalized training series: **`-13.68`** ($p < 10^{-16}$).
   * Seasonal Climatology Baseline: $\text{RMSE}_{\log 1p} = 0.7964$ ($R^2 = 0.6700$).
@@ -186,7 +185,7 @@ Evaluated strictly under 5-fold `GroupKFold(drifter_id)`:
   * **Strictly Pre-Loss Regime** (zero resting-site bathymetry): Binary reef-grounding ROC-AUC **`0.7942`** (`HistGradientBoosting`); 4-class Macro-F1 **`0.5286`** (`RandomForest`, OvR ROC-AUC **`0.7823`**).
   * **Site-Context Regime** (including corridor bathymetry & coast proximity): Binary reef-grounding ROC-AUC **`0.8003`**; 4-class Macro-F1 **`0.5745`** (`RandomForest`, OvR ROC-AUC **`0.7964`**).
 * **NOAA S-57 Navigation Wreck Hazard Classification (`4,339` charted wrecks: `3,267` train / `1,072` test, `1° × 1°` Spatial-Block CV):**
-  * `RandomForest` achieves **`0.6299` Macro-F1**, **`0.6678` balanced accuracy**, and **`0.8102` OvR ROC-AUC** using only physical seafloor geometry and cyclone exposure (no raw coordinate memorization).
+  * `RandomForest` achieves **`0.6299` Macro-F1**, **`0.6678` balanced accuracy**, and **`0.8102` OvR ROC-AUC** using physical seafloor geometry and cyclone exposure without coordinate memorization.
 * **Pre-Loss Foundering Survival & Colonial Convoy GNN ([`src/models/retrain_pipeline.py`](../src/models/retrain_pipeline.py)):**
   * `DynamicFounderingModel` (`563` non-benchmark natural casualties: `421` train / `142` test): holdout C-index / ROC-AUC **`0.6176`**, Brier score **`0.1127`**.
   * `ConvoyBreakdownGNN` (21 nodes, 25 routes; pre-2010 IBTrACS train $\rightarrow$ post-2010 holdout): holdout MSE **`0.00024`**.
@@ -201,28 +200,28 @@ Evaluated via matched Common Random Numbers (`num_particles = 300`, `dt_seconds 
 | **Pass 2a: `Year × Flag × Service` Doctrine (Neutral Captain)** | `7.93 km` | `6.98 km` | `8.40 km` | `7.35 km` | **`100.0%` (`11/11`)** |
 | **Pass 2b: Full `Doctrine + CaptainPersonaProfile` (`on`)** | **`7.86 km`** | **`6.98 km`** (`-9.7%`) | **`8.39 km`** | **`7.35 km`** (`-6.6%`) | **`100.0%` (`11/11`)** |
 
-* **Where Behavioral Modeling Helps:** Storm-driven reef approaches and deliberate inlet beachings improve consistently under matched random seeds—*Santa Margarita* (`1.55 → 1.00 km`), *Atocha* (`1.83 → 1.60 km`), *HMS Fowey* (`7.73 → 6.98 km`), *HMS Looe* (`8.01 → 7.71 km`), *SS Central America* (`10.36 → 10.07 km`), *Urca de Lima* (`0.99 → 0.96 km` under Capt. Miguel de Lima's life-saving beaching persona), and *Queen Anne's Revenge* (`3.25 km` generic pirate doctrine $\rightarrow$ `2.59 km` Blackbeard inlet-grounding persona).
-* **Why I Keep `off` as the Default:** On open-shelf Tier-3 losses with wide dead-reckoning uncertainty (*El Cazador* 1784: `23.09 → 24.72 km`), prolonged helm-quartering assumptions add small unverified drift offsets. Keeping `off` as the physical baseline and offering `--crew-psych compare` lets analysts inspect both passes transparently.
+* **Where Behavioral Modeling Improves Localization:** Storm-driven reef approaches and deliberate inlet beachings improve under matched random seeds—*Santa Margarita* (`1.55 → 1.00 km`), *Atocha* (`1.83 → 1.60 km`), *HMS Fowey* (`7.73 → 6.98 km`), *HMS Looe* (`8.01 → 7.71 km`), *SS Central America* (`10.36 → 10.07 km`), *Urca de Lima* (`0.99 → 0.96 km`), and *Queen Anne's Revenge* (`3.25 km` generic pirate doctrine $\rightarrow$ `2.59 km` Blackbeard inlet-grounding persona).
+* **Why `off` Remains the Baseline:** On open-shelf Tier-3 losses with broad dead-reckoning uncertainty (*El Cazador* 1784: `23.09 → 24.72 km`), prolonged helm-quartering assumptions introduce unverified drift offsets. Keeping `off` as the baseline and exposing `--crew-psych compare` separates fluid mechanics from behavioral hypotheses.
 
 ---
 
-## 8. Visual Justification of Hyperparameter & Simulation Choices
+## 8. Hyperparameter & Simulation Design Sweeps
 
-Every numeric setting in my pipeline was chosen from an empirical validation or convergence curve rather than arbitrary defaults. Full sweeps and code live in [`notebooks/08_hyperparameter_and_simulation_choices.ipynb`](../notebooks/08_hyperparameter_and_simulation_choices.ipynb):
+Full validation and convergence sweeps appear in [`notebooks/08_hyperparameter_and_simulation_choices.ipynb`](../notebooks/08_hyperparameter_and_simulation_choices.ipynb):
 
 <p align="center">
-  <img src="assets/hyperparameter_selection.png" alt="Empirical Hyperparameter and Simulation Design Choices Across Stochastic Marine Drift" width="100%"/>
+  <img src="assets/hyperparameter_selection.png" alt="PROWL — Empirical Hyperparameter and Simulation Design Choices" width="100%"/>
 </p>
 
-| Choice | Value | My Empirical Reasoning |
+| Parameter | Selected Value | Empirical Justification |
 | :--- | :---: | :--- |
-| **Particles per Search (`N`)** | **`300`** | Sweeping `N ∈ {50, 80, 140, 200, 300, 500}` across the 10 withheld benchmarks hits the error elbow at `300` (`8.43 km` mean / `7.87 km` median, `10/10` in 95% HPD); `500` plateaus at `8.53 km` while costing `+49%` wall-clock time. |
-| **RK2 Time Step (`dt`)** | **`300 s` (`5 min`)** | Because RK2 already checks reef grounding at every `2.5 min` midpoint (`~225 m` travel in a hurricane), `dt = 5 min` matches `dt = 1 min` within `<0.4 km` seed noise at `~4×` faster runtime, whereas `dt ≥ 15 min` begins skipping narrow coral crests. |
-| **CV Folds & Grouping (`K`)** | **`K = 5` Grouped / Spatial** | Sweeping `K ∈ {2, 3, 5, 8, 10}` shows `K = 5` (`80%/20%` group splits) hits the bias–variance knee, while `GroupKFold(drifter_id)` and `1° × 1°` spatial blocks prevent the optimistic leakage seen under random `KFold`. |
-| **KNN Neighbors (`k`)** | **`k = 15` / `k = 11`** | Out-of-fold sweeps across `k ∈ {1..45}` reach minimum drift error / peak Macro-F1 at `k = 15` on `3,267–4,541` training rows, while the smaller `590`-train archival vessel cohort peaks earlier at `k = 11` before oversmoothing minority fates. |
-| **Regularization (`α`)** | **`Ridge 2000 / 200`; `LASSO 50 / 0.005`** | Degree-2 polynomial expansion generates `300+` interaction columns; 5-fold grouped/spatial-block validation curves achieve interior error minima at `α = 2,000` (24h drift) and `α = 200` (sounded depth), while `LASSO α = 50` prunes redundant drift features cleanly. |
-| **Clustering (`eps`, `PCs`, `k`)** | **`35 km, m = 15`; `5 PCs`; `k = 5`** | The sorted 15th-nearest-neighbor Haversine curve bends sharply at `35 km`; `5` PCs cross my `≥90%` variance threshold (`97.1%`, vs. `89.1%` at `4` PCs); `k = 5` balances inertia elbow and silhouette score across interpretable ocean regimes. |
-| **Time-Series & Pooling (`p,q`, `w,γ`)** | **`ARMA(3,0,3)`; `w = 0.35, γ = 0.45`** | `ARMA(3,0,3)` minimizes `1950–2014` training AIC (`1,749.2`); logarithmic opinion-pooling weight `w = 0.35` (with `γ = 0.45` on independent downstream clues) minimizes 10-wreck localization error while maintaining `100%` 95% HPD containment. |
+| **Particles per Search (`N`)** | **`300`** | Sweeping `N ∈ {50, 80, 140, 200, 300, 500}` across the 10 withheld benchmarks reaches the localization elbow at `300` (`8.43 km` mean / `7.87 km` median, `10/10` in 95% HPD); `500` plateaus at `8.53 km`. |
+| **RK2 Time Step (`dt`)** | **`300 s` (`5 min`)** | With `2.5 min` RK2 reef-grounding sub-steps (`~225 m` travel in hurricane drift), `dt = 5 min` matches `dt = 1 min` within seed variance while cutting runtime substantially. |
+| **CV Folds & Grouping (`K`)** | **`K = 5` Grouped / Spatial** | Sweeping `K ∈ {2, 3, 5, 8, 10}` places `K = 5` at the bias–variance knee, while `GroupKFold(drifter_id)` and `1° × 1°` spatial blocks eliminate same-buoy and same-harbor leakage. |
+| **KNN Neighbors (`k`)** | **`k = 15` / `k = 11`** | Out-of-fold sweeps across `k ∈ {1..45}` reach minimum drift error / stabilized Macro-F1 at `k = 15` on `3,267–4,541` training rows, while the smaller `590`-train vessel cohort peaks at `k = 11`. |
+| **Regularization (`α`)** | **`Ridge 2000 / 200`; `LASSO 50 / 0.005`** | Degree-2 polynomial expansion produces `300+` interaction columns; 5-fold grouped/spatial-block RMSE reaches interior minima at `α = 2,000` (24h drift) and `α = 200` (sounded depth), while `LASSO α = 50` induces feature sparsity. |
+| **Clustering (`eps`, `PCs`, `k`)** | **`35 km, m = 15`; `5 PCs`; `k = 5`** | The sorted 15th-nearest-neighbor Haversine distance curve bends at `35 km`; `5` PCs exceed the `90%` variance threshold (`97.1%`, vs. `89.1%` at `4` PCs); `k = 5` balances inertia elbow and silhouette score. |
+| **Time-Series & Pooling (`p,q`, `w,γ`)** | **`ARMA(3,0,3)`; `w = 0.35, γ = 0.45`** | `ARMA(3,0,3)` minimizes `1950–2014` training AIC (`1,749.2`); logarithmic opinion-pooling weight `w = 0.35` (with `γ = 0.45` on independent downstream clues) lowers peak error while maintaining `100%` 95% HPD containment. |
 
 ---
 
@@ -232,7 +231,7 @@ Every numeric setting in my pipeline was chosen from an empirical validation or 
 2. [`02_spatial_corridors_and_regimes.ipynb`](../notebooks/02_spatial_corridors_and_regimes.ipynb) — Haversine `DBSCAN` coastal shipwreck corridors (`11` corridors + `701` isolated pelagic wrecks) and train-fitted `PCA → k-means` physical regimes (`k = 5`).
 3. [`03_cyclone_climatology_forecasting.ipynb`](../notebooks/03_cyclone_climatology_forecasting.ipynb) — 1851–2026 IBTrACS monthly ACE decomposition, ADF stationarity diagnostics, and `2015–2025` `ARMA` / `SARIMA` holdout forecasts.
 4. [`04_drift_and_bathymetry_residual_models.ipynb`](../notebooks/04_drift_and_bathymetry_residual_models.ipynb) — 24-hour NOAA drifter physics vs. buoy-grouped `Ridge`/`LASSO`/`Huber` residuals (`6,004` legs) and `1° × 1°` spatial-block sounded depth models (`1,109` wrecks).
-5. [`05_historical_bidirectional_search.ipynb`](../notebooks/05_historical_bidirectional_search.ipynb) — `300`-particle coupled localization across the `10` withheld historical wrecks, `13` blind NOAA AWOIS holdouts, `4`-way coupling ablation, and `12` unfound targets.
+5. [`05_historical_bidirectional_search.ipynb`](../notebooks/05_historical_bidirectional_search.ipynb) — `300`-particle coupled localization across `10` withheld historical wrecks, `13` blind NOAA AWOIS holdouts, `4`-way coupling ablation, and `12` unfound targets.
 6. [`06_scenario_weighting_and_fate_classification.ipynb`](../notebooks/06_scenario_weighting_and_fate_classification.ipynb) — Inner-CV physics scenario rankers, tree-ensemble drift residuals, pre-loss vs. site-context casualty classifiers, and NOAA S-57 hazard models (`4,339` wrecks).
-7. [`07_experimental_crew_psychology.ipynb`](../notebooks/07_experimental_crew_psychology.ipynb) — Optional experimental captain & crew crisis psychology (`Year × Flag × Service` doctrine, bilge-pump stamina decay, navigator "phantom position" lag, and 11-wreck `300`-particle counterfactual ablation).
+7. [`07_experimental_crew_psychology.ipynb`](../notebooks/07_experimental_crew_psychology.ipynb) — Experimental captain and crew crisis psychology (`Year × Flag × Service` doctrine, bilge-pump stamina decay, navigator "phantom position" lag, and 11-wreck `300`-particle counterfactual ablation).
 8. [`08_hyperparameter_and_simulation_choices.ipynb`](../notebooks/08_hyperparameter_and_simulation_choices.ipynb) — Empirical selection curves for `N = 300` particles, `dt = 5 min`, `K = 5` folds & anti-leakage grouping, `KNN k`, `Ridge`/`LASSO α`, `DBSCAN 35 km`, `PCA/k-means`, `ARMA(3,0,3)`, and `w = 0.35` opinion pooling.

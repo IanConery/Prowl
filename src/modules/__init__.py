@@ -1,4 +1,4 @@
-"""Decoupled environmental physics modules for Stochastic Marine Drift."""
+"""Decoupled environmental physics modules for PROWL."""
 
 from src.modules.current import (
     OceanCurrentGrid,

@@ -1,4 +1,4 @@
-"""Vessel taxonomy and hydrodynamic parameter definitions for Stochastic Marine Drift."""
+"""Vessel taxonomy and hydrodynamic parameter definitions for PROWL."""
 
 from dataclasses import dataclass
 from enum import Enum

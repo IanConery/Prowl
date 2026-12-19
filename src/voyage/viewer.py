@@ -350,7 +350,7 @@ if (CASE_KEYS.length > 0) renderCase(CASE_KEYS[0]);
 def render_voyage_map_html(
     results: Mapping[str, VoyageSearchResult],
     out_html_path: str | Path,
-    title: str = "Stochastic Marine Drift — Zero-LKP Voyage Search Atlas",
+    title: str = "PROWL — Zero-LKP Voyage Search Atlas",
 ) -> Path:
     """Render one or more VoyageSearchResult objects to a standalone interactive Leaflet atlas."""
     payload = {k: serialize_voyage_result(k, r) for k, r in results.items()}

@@ -17,7 +17,7 @@ def _code(text: str):
 def _write_nb(cells, out_path: Path) -> None:
     nb = nbf.v4.new_notebook(cells=cells)
     nb.metadata["kernelspec"] = {
-        "display_name": "Python 3 (smd-drift)",
+        "display_name": "Python 3 (PROWL)",
         "language": "python",
         "name": "python3",
     }
@@ -32,7 +32,7 @@ def build_nb01(nb_dir: Path) -> None:
         _md(r"""
 # 01 — Multi-Source Shipwreck Catalog: Exploratory Data Analysis & Covariate Structure
 
-In this notebook, I inspect the Caribbean and Western Atlantic ($9^\circ\text{N}\text{–}35^\circ\text{N}$, $98^\circ\text{W}\text{–}55^\circ\text{W}$) shipwreck datasets that I assembled across six public registries and enriched with NOAA ETOPO bathymetry and NOAA IBTrACS (1851–2026) cyclone tracks:
+Exploratory analysis of the Caribbean and Western Atlantic ($9^\circ\text{N}\text{–}35^\circ\text{N}$, $98^\circ\text{W}\text{–}55^\circ\text{W}$) shipwreck datasets assembled across six public registries and enriched with NOAA ETOPO bathymetry and NOAA IBTrACS (1851–2026) cyclone tracks:
 
 1. `data/processed/multi_source_shipwrecks.csv` — **5,647** deduplicated marine shipwrecks merged across NOAA ENC Direct (`3,364`), NOAA AWOIS (`1,731`), OpenStreetMap (`237`), Wikipedia (`227`), Wikidata (`81`), and BOEM deep-water ROV archaeological surveys (`7`).
 2. `data/processed/clean_shipwrecks.csv` — **783** archival historical vessels (`590` train / `193` holdout test) recording hull architecture (`macro_archetype`, `vessel_type`, `tonnage`, `draft_m`) and casualty outcomes (`casualty_fate`, `cause_of_loss`).
@@ -69,7 +69,7 @@ ms_df.head(5)
 """),
         _md("""
 ## 1. Source Provenance & Geographic Sub-Basin Coverage
-I merged U.S. hydrographic registries (NOAA ENC, AWOIS, and BOEM ROV) with OpenStreetMap, Wikipedia, and Wikidata so the catalog covers the Greater Antilles, Bahamas, Lesser Antilles, and Southern/Western Caribbean rather than U.S. coastal waters alone.
+Merging U.S. hydrographic registries (NOAA ENC, AWOIS, and BOEM ROV) with OpenStreetMap, Wikipedia, and Wikidata extends spatial coverage across the Greater Antilles, Bahamas, Lesser Antilles, and Southern/Western Caribbean beyond U.S. territorial waters.
 """),
         _code("""
 fig, axes = plt.subplots(1, 2, figsize=(14, 5))
@@ -119,7 +119,7 @@ plt.show()
 """),
         _md(r"""
 ## 3. Covariate Distributions, Sample Correlations & Bathymetry Comparison
-Because water depth, seafloor slope, and distance to shore span orders of magnitude and are heavily right-skewed, I apply a `log1p` ($\ln(1+x)$) transform before inspecting correlations or fitting linear/PCA models.
+Water depth, seafloor slope, and coastal distance span several orders of magnitude with strong right skew; `log1p` ($\ln(1+x)$) stabilization precedes correlation analysis, standardization, and dimensionality reduction.
 """),
         _code("""
 num_view = pd.DataFrame({
@@ -161,7 +161,7 @@ display(ms_df[["effective_depth_m", "seafloor_slope_deg", "dist_to_coast_km", "i
 """),
         _md(r"""
 ## 4. Empirical Conditional Casualty Probabilities
-Using the 783-vessel archival Wikipedia cohort, I compute empirical conditional distributions $P(\text{casualty\_fate} \mid \text{macro\_archetype})$ alongside the temporal distribution of dated wrecks.
+Empirical conditional distributions $P(\text{casualty\_fate} \mid \text{macro\_archetype})$ across the 783-vessel archival cohort alongside the temporal distribution of dated wrecks.
 """),
         _code("""
 cond_fate = pd.crosstab(
@@ -196,10 +196,10 @@ def build_nb02(nb_dir: Path) -> None:
         _md("""
 # 02 — Spatial Shipwreck Corridors (DBSCAN) & Physical Casualty Regimes (PCA + k-means)
 
-In this notebook, I extract two complementary unsupervised structures from the **5,647** deduplicated marine shipwrecks:
+Unsupervised spatial and geophysical structure across the **5,647** deduplicated marine shipwrecks:
 
-1. **Haversine `DBSCAN` Spatial Corridors (`eps = 35 km`, `min_samples = 15`):** I use curved-Earth density clustering to locate `11` dense coastal and reef shipwreck corridors while leaving `701` isolated open-ocean sites unforced as noise (`-1`).
-2. **`StandardScaler → PCA → k-means (k = 5)` Physical Regimes:** I fit standardization, PCA (`5` PCs capturing `97.1%` variance), and `k = 5` clusters strictly on the training partition (`partition == "train"`), then project held-out wrecks without test leakage.
+1. **Haversine `DBSCAN` Spatial Corridors (`eps = 35 km`, `min_samples = 15`):** Geodesic density clustering identifies `11` coastal and reef shipwreck corridors while isolating `701` open-ocean losses as unforced pelagic noise (`-1`).
+2. **`StandardScaler → PCA → k-means (k = 5)` Physical Regimes:** Standardization, PCA (`5` PCs capturing `97.1%` variance), and `k = 5` clustering fit strictly on the training partition (`partition == "train"`) before projecting held-out wrecks without test leakage.
 """),
         _code("""
 from pathlib import Path
@@ -223,7 +223,7 @@ print(f"Loaded {len(wrecks):,} deduplicated marine shipwrecks.")
 """),
         _md(r"""
 ## 1. Haversine DBSCAN Spatial Hazard Corridors (`eps = 35 km`, `min_samples = 15`)
-I chose geodesic Haversine distance (`metric="haversine"` on radians) so east–west distances are not distorted across the $9^\circ\text{N}\text{–}35^\circ\text{N}$ study basin, and `eps = 35 km` at the knee of the 15th-nearest-neighbor distance curve (visualized in Notebook 08).
+Geodesic Haversine distance (`metric="haversine"` on radians) prevents east–west latitude distortion across the $9^\circ\text{N}\text{–}35^\circ\text{N}$ study basin, with `eps = 35 km` placed at the knee of the 15th-nearest-neighbor distance curve (Notebook 08).
 """),
         _code("""
 db_labels, corridor_summary = fit_spatial_corridors_dbscan(wrecks, eps_km=35.0, min_samples=15)
@@ -262,7 +262,7 @@ plt.show()
 """),
         _md(r"""
 ## 2. StandardScaler → PCA Dimensionality Reduction & k-means Selection
-I standardize seven physical and environmental features strictly on the training partition (`partition == "train"`), retain principal components crossing `90%` cumulative variance (`5` PCs = `97.1%`), and evaluate $k \in \{2,\dots,8\}$ via elbow inertia and silhouette score before transforming held-out rows.
+Seven physical and environmental features are standardized on the training partition (`partition == "train"`), projected onto principal components crossing `90%` cumulative variance (`5` PCs = `97.1%`), and evaluated across $k \in \{2,\dots,8\}$ via elbow inertia and silhouette score before transforming held-out rows.
 """),
         _code("""
 regime_res = fit_casualty_regimes_pca_kmeans(wrecks, n_clusters=5, random_state=42)
@@ -334,7 +334,6 @@ plt.show()
 
 out_path = REPO_ROOT / "data/processed/clustered_shipwrecks.csv"
 enriched_df.to_csv(out_path, index=False)
-print(f"Exported clustered catalog -> {out_path} ({len(enriched_df):,} rows x {len(enriched_df.columns)} cols)")
 """),
     ]
     _write_nb(cells, nb_dir / "02_spatial_corridors_and_regimes.ipynb")
@@ -345,7 +344,7 @@ def build_nb03(nb_dir: Path) -> None:
         _md("""
 # 03 — NOAA IBTrACS Monthly Tropical Cyclone Climatology & Time-Series Forecasting
 
-In this notebook, I analyze 176 years (1851–2026) of NOAA IBTrACS v04r01 tropical cyclone tracks across the Caribbean and Western Atlantic (`2,110` continuous monthly rows using 6-hourly WMO `TS`/`SS` Accumulated Cyclone Energy). I train `ARMA` and `SARIMA` forecasting models strictly on `1950–2014` (the aircraft-reconnaissance and satellite era) and evaluate them out-of-sample on the `2015–2025` holdout window (`132` unseen months).
+Time-series analysis of 176 years (1851–2026) of NOAA IBTrACS v04r01 tropical cyclone tracks across the Caribbean and Western Atlantic (`2,110` continuous monthly rows using 6-hourly WMO `TS`/`SS` Accumulated Cyclone Energy). `ARMA` and `SARIMA` forecasting models are trained strictly on `1950–2014` (the aircraft-reconnaissance and satellite era) and evaluated out-of-sample on the `2015–2025` holdout window (`132` unseen months).
 """),
         _code("""
 from pathlib import Path
@@ -371,7 +370,7 @@ ts_df.tail(6)
 """),
         _md("""
 ## 1. Historical Annual Cyclone Energy (1851–2025) & Monthly Seasonality
-I examine the full 1851–2025 series and restrict forecasting to 1950–2025 to avoid pre-aircraft undercounting bias in stationarity and ARMA estimates.
+Full 1851–2025 annual cyclone energy series alongside 1950–2014 monthly seasonality (forecasting is restricted to 1950+ to avoid pre-aircraft undercounting bias in stationarity and ARMA estimates).
 """),
         _code("""
 annual = ts_df[ts_df["year"] <= 2025].groupby("year", as_index=False).agg(
@@ -399,7 +398,7 @@ plt.show()
 """),
         _md("""
 ## 2. Additive Seasonal Decomposition, ADF Stationarity & ACF / PACF Diagnostics
-After variance-stabilizing `log1p(ace_proxy)`, I apply additive decomposition (`period=12`), remove the training-era monthly seasonal cycle, and inspect `ACF`/`PACF` alongside the Augmented Dickey-Fuller stationarity test.
+Variance-stabilized `log1p(ace_proxy)` additive decomposition (`period=12`), training-era deseasonalization, and `ACF`/`PACF` diagnostics paired with the Augmented Dickey-Fuller stationarity test.
 """),
         _code("""
 ts_res = run_ibtracs_time_series_forecast(
@@ -440,7 +439,7 @@ plt.show()
 """),
         _md("""
 ## 3. Temporal Holdout Evaluation (2015–2025) & Empirical Monthly Forcing Priors
-I evaluate the frozen `1950–2014` models on `132` unseen future months (`2015–2025`) with zero test-window refitting.
+Out-of-sample evaluation of frozen `1950–2014` models across `132` unseen future months (`2015–2025`).
 """),
         _code("""
 print("Top ARMA(p, q) Candidates by Training AIC:")
@@ -473,10 +472,10 @@ def build_nb04(nb_dir: Path) -> None:
         _md(r"""
 # 04 — Physics Baselines & Regularized Residual Models (Ocean Drift & Bathymetry)
 
-In this notebook, I test physics-guided residual learning ($\mathbf{y} = \mathbf{y}_{\text{physics}} + \mathbf{r}_{\text{ML}}$) against naive, physics-only, and direct-ML baselines on two observational datasets:
+Physics-guided residual learning ($\mathbf{y} = \mathbf{y}_{\text{physics}} + \mathbf{r}_{\text{ML}}$) compared against naive, physics-only, and direct-ML baselines across two observational datasets:
 
-1. **24-Hour Ocean Surface Drift (`data/processed/gdp_drift_pairs.csv`):** **6,004** non-overlapping 24-hour NOAA Global Drifter Program (GDP) legs across **226** buoys (`4,541` train legs across `170` buoys / `1,463` test legs across `56` unseen buoys, grouped strictly by `drifter_id` via 5-fold `GroupKFold`). I pair three physical drift baselines (`Ekman`, `Stokes`, and `Coriolis`) with regularized `Ridge`, `LASSO`, and `Huber` residual regressors.
-2. **Sounded Shipwreck Bathymetry (`data/processed/multi_source_shipwrecks.csv`):** **1,109** directly sounded wrecks (`842` train / `267` test) where I model the fine-scale depth residual $r_{\text{depth}} = \log(1 + d_{\text{sounded}}) - \log(1 + d_{\text{ETOPO1}})$ using outer **`1° × 1°` spatial-block `GroupKFold`** and in-fold `PCA → k-means` seafloor regime features.
+1. **24-Hour Ocean Surface Drift (`data/processed/gdp_drift_pairs.csv`):** **6,004** non-overlapping 24-hour NOAA Global Drifter Program (GDP) legs across **226** buoys (`4,541` train legs across `170` buoys / `1,463` test legs across `56` unseen buoys, grouped by `drifter_id` via 5-fold `GroupKFold`), pairing three physical drift baselines (`Ekman`, `Stokes`, and `Coriolis`) with regularized `Ridge`, `LASSO`, and `Huber` residual regressors.
+2. **Sounded Shipwreck Bathymetry (`data/processed/multi_source_shipwrecks.csv`):** **1,109** directly sounded wrecks (`842` train / `267` test) modeling fine-scale depth residuals $r_{\text{depth}} = \log(1 + d_{\text{sounded}}) - \log(1 + d_{\text{ETOPO1}})$ under outer **`1° × 1°` spatial-block `GroupKFold`** with in-fold `PCA → k-means` seafloor regime features.
 """),
         _code("""
 from pathlib import Path
@@ -507,7 +506,7 @@ print(f"Sounded Shipwrecks : {int(wrecks_df['reported_depth_m'].notna().sum()):,
 """),
         _md("""
 ## 1. NOAA GDP 24-Hour Ocean Drift: Top-3 Physics Scenarios & Residual Regression
-I wrap all preprocessing (`SimpleImputer`, `StandardScaler`, `PolynomialFeatures`, `OneHotEncoder`) inside `sklearn.pipeline.Pipeline` and tune regularization strengths via 5-fold `GroupKFold(drifter_id)` inside `GridSearchCV`.
+All preprocessing (`SimpleImputer`, `StandardScaler`, `PolynomialFeatures`, `OneHotEncoder`) is encapsulated inside `sklearn.pipeline.Pipeline` and tuned via 5-fold `GroupKFold(drifter_id)` inside `GridSearchCV`.
 """),
         _code("""
 baseline_df = run_physics_baseline_scenarios(gdp_df)
@@ -608,11 +607,11 @@ def build_nb05(nb_dir: Path) -> None:
         _md(r"""
 # 05 — Historical Shipwreck Localization & Missing-Wreck Bi-Directional Search
 
-In this notebook, I run my coupled **300-Particle Forward Monte Carlo Drift + Paired-Wreck Inverse Verification + Coastline-Blocked Reverse Backtracking** engine (`dt = 300 s`) across multi-scale coastal bathymetry (`10 m` NOAA CUDEM + `90 m` U.S. CRM + `9s–15s` non-U.S. Caribbean DEMs + `30s` ETOPO 2022), NOAA CO-OPS-calibrated coastal storm surge, 102-level NOAA WOA23 3D water-column density + Global Argo `~1,000 m` subsurface drift + HYCOM 3D currents, moving NOAA IBTrACS hurricane vortices, the pre-loss foundering hazard model (`foundering_model.json`), and the 78-wreck paired inverse verifier (`inverse_backtracker_model.json`, fitted on 55 wrecks with all 10 historical benchmarks and 13 blind holdouts withheld):
+Coupled **300-Particle Forward Monte Carlo Drift + Paired-Wreck Inverse Verification + Coastline-Blocked Reverse Backtracking** (`dt = 300 s`) evaluated across multi-scale coastal bathymetry (`10 m` NOAA CUDEM + `90 m` U.S. CRM + `9s–15s` non-U.S. Caribbean DEMs + `30s` ETOPO 2022), NOAA CO-OPS-calibrated coastal storm surge, 102-level NOAA WOA23 3D water-column density + Global Argo `~1,000 m` subsurface drift + HYCOM 3D currents, moving NOAA IBTrACS hurricane vortices, the pre-loss foundering hazard model (`foundering_model.json`), and the 78-wreck paired inverse verifier (`inverse_backtracker_model.json`, fitted on 55 wrecks with all 10 historical benchmarks and 13 blind holdouts withheld):
 
-1. **10 Withheld Historical Shipwrecks (1622–2015):** Spanning `4 m` surf bars to `4,694 m` abyssal basins, evaluated completely blind to ground-truth wreck coordinates.
-2. **13 Strictly Blind Out-of-Sample NOAA AWOIS Holdouts:** Hydrographically surveyed LKP/SPS pairs withheld from calibration and forced strictly with date-specific ERA5/ERA5-Wave winds and uniform priors (zero downstream debris clues).
-3. **12 Unfound Historical Shipwreck Projections (`cases/missing/<case_id>/dossier.yaml`):** Auditable YAML dossiers exported to 50%/80%/95% HPD GeoJSON polygons and an interactive HTML search atlas.
+1. **10 Withheld Historical Shipwrecks (1622–2015):** Spanning `4 m` surf bars to `4,694 m` abyssal basins, evaluated blind to ground-truth wreck coordinates.
+2. **13 Strictly Blind Out-of-Sample NOAA AWOIS Holdouts:** Hydrographically surveyed LKP/SPS pairs withheld from calibration and forced with date-specific ERA5/ERA5-Wave winds and uniform priors (zero downstream debris clues).
+3. **12 Unfound Historical Shipwreck Projections (`cases/missing/<case_id>/dossier.yaml`):** YAML dossiers exported to 50%/80%/95% HPD GeoJSON polygons and an interactive HTML search atlas.
 """),
         _code("""
 import json
@@ -698,7 +697,6 @@ out_gj = REPO_ROOT / "data/processed/historical_benchmark_suite.geojson"
 out_rep = REPO_ROOT / "data/processed/historical_benchmark_report.json"
 out_gj.write_text(json.dumps(runner.to_geojson(exp_results), indent=2), encoding="utf-8")
 out_rep.write_text(json.dumps(exp_report, indent=2), encoding="utf-8")
-print(f"Exported validation suite -> {out_gj.name} & {out_rep.name}")
 
 # 4-way coupling ablation at 300 particles: isolate survival, paired-wreck inverse check, and pelagic GDP residual
 abl_cache = REPO_ROOT / "data/processed/coupling_ablation_300p.json"
@@ -896,7 +894,6 @@ plt.show()
 out_missing = REPO_ROOT / "data/processed/missing_wrecks_search_polygons.geojson"
 out_missing.write_text(json.dumps(runner.to_geojson(missing_results), indent=2), encoding="utf-8")
 out_atlas = render_search_map_html(missing_results, REPO_ROOT / "data/processed/missing_wrecks_atlas.html")
-print(f"Exported missing-wreck search polygons -> {out_missing.name} & interactive atlas -> {out_atlas.name}")
 """),
         _md(r"""
 ## 5. Strictly Blind Out-of-Sample NOAA AWOIS Holdout Benchmark (`N = 13`)
@@ -940,11 +937,11 @@ def build_nb06(nb_dir: Path) -> None:
         _md(r"""
 # 06 — Scenario Weighting, Tree-Ensemble Residuals & Maritime Casualty Classification
 
-In this notebook, I evaluate three cross-validated classification and tree-ensemble suites:
+Cross-validated evaluation across three classification and tree-ensemble benchmarks:
 
-1. **Top-3 Physics Scenario Weighting & Tree-Ensemble Drift Residuals (`6,004` NOAA GDP Drift Legs):** I compare out-of-fold `GroupKFold(drifter_id)` classifiers (`KNN`, `LogisticRegression`, `DecisionTree`, `RandomForest`, `HistGradientBoosting`) that assign scenario weights $(w_1, w_2, w_3)$ selected strictly via inner training OOF drift error (zero test leakage) before fitting `Polynomial Ridge`, `RandomForest`, and `HistGradientBoosting` residual regressors.
-2. **Historical Shipwreck Casualty-Fate & Reef-Grounding Classification (`783` Archival Vessels):** I compare **Strictly Pre-Loss Vessel & Basin Classification** (excluding resting-site bathymetry and coastal distance) against **Site-Context Casualty Regime Classification** (adding corridor/site bathymetry while always excluding post-loss `cause_of_loss`).
-3. **NOAA S-57 Navigation Wreck Hazard Classification (`4,339` Charted Wrecks):** I evaluate a 3-class benchmark (`dangerous_wreck`, `visible_hull_or_masts`, `non_dangerous_wreck`) under `1° × 1°` spatial-block CV using only physical seafloor geometry and IBTrACS cyclone exposure (no raw lat/lon memorization).
+1. **Top-3 Physics Scenario Weighting & Tree-Ensemble Drift Residuals (`6,004` NOAA GDP Drift Legs):** Out-of-fold `GroupKFold(drifter_id)` classifiers (`KNN`, `LogisticRegression`, `DecisionTree`, `RandomForest`, `HistGradientBoosting`) assign scenario weights $(w_1, w_2, w_3)$ selected strictly via inner training OOF drift error before fitting `Polynomial Ridge`, `RandomForest`, and `HistGradientBoosting` residual regressors.
+2. **Historical Shipwreck Casualty-Fate & Reef-Grounding Classification (`783` Archival Vessels):** Compares **Strictly Pre-Loss Vessel & Basin Classification** (excluding resting-site bathymetry and coastal distance) against **Site-Context Casualty Regime Classification** (adding corridor/site bathymetry while excluding post-loss `cause_of_loss`).
+3. **NOAA S-57 Navigation Wreck Hazard Classification (`4,339` Charted Wrecks):** Three-class benchmark (`dangerous_wreck`, `visible_hull_or_masts`, `non_dangerous_wreck`) evaluated under `1° × 1°` spatial-block CV using physical seafloor geometry and IBTrACS cyclone exposure without raw lat/lon memorization.
 """),
         _code("""
 from pathlib import Path
@@ -1008,7 +1005,7 @@ plt.show()
 """),
         _md(r"""
 ## 2. Historical Shipwreck Casualty-Fate Classification: Strictly Pre-Loss vs. Site-Context Regimes (`N = 783`)
-> **Feature Regime Separation:** `cause_of_loss` is always excluded. Below I compare **Strictly Pre-Loss Vessel & Basin Predictors** (`loss_year`, `tonnage`, `armament_guns`, `mast_count`, `ibtracs_annual_storm_rate`, vessel rig/hull/propulsion, era, nationality, sub-basin — zero site bathymetry) against **Site-Context Casualty Regime Predictors** (which include corridor/wreck-site `etopo_depth_m`, `seafloor_slope_deg`, `dist_to_coast_km`, and `ibtracs_site_max_wind_ms`).
+> **Feature Regime Separation:** `cause_of_loss` is always excluded. **Strictly Pre-Loss Vessel & Basin Predictors** (`loss_year`, `tonnage`, `armament_guns`, `mast_count`, `ibtracs_annual_storm_rate`, vessel rig/hull/propulsion, era, nationality, sub-basin — zero site bathymetry) are compared against **Site-Context Casualty Regime Predictors** (adding corridor/wreck-site `etopo_depth_m`, `seafloor_slope_deg`, `dist_to_coast_km`, and `ibtracs_site_max_wind_ms`).
 """),
         _code("""
 fate_res = run_historical_fate_classification(wiki_df)
@@ -1057,7 +1054,7 @@ plt.show()
 """),
         _md("""
 ## 3. NOAA S-57 Navigation Wreck Hazard Classification (`N = 4,339`)
-I classify NOAA ENC `CATWRK` categories (`dangerous_wreck`, `non_dangerous_wreck`, `visible_hull_or_masts`) from physical seafloor geometry and IBTrACS cyclone exposure across `3,267` training and `1,072` spatial-block holdout wrecks.
+Classification of NOAA ENC `CATWRK` categories (`dangerous_wreck`, `non_dangerous_wreck`, `visible_hull_or_masts`) from physical seafloor geometry and IBTrACS cyclone exposure across `3,267` training and `1,072` spatial-block holdout wrecks.
 """),
         _code("""
 haz_res = run_noaa_hazard_classification(ms_df)
@@ -1144,7 +1141,7 @@ print(f"Loaded {len(CURATED_CAPTAIN_PERSONAS)} citation-backed historical captai
         _md(r"""
 ## 1. `Year` $\times$ `Flag` $\times$ `Service` Doctrine & Crew Bilge-Pump Stamina Decay
 
-A 400-ton 18th-century Royal Navy frigate carried `180–250` hands able to rotate fresh pumping watches, whereas an equivalent merchant brig carried `10–16` sailors. Below I compare `DoctrinePriors` across eras/flags and simulate 24 hours of hurricane pumping stamina $E_{\text{crew}}(t)$ and its progressive hull-flooding multiplier.
+A 400-ton 18th-century Royal Navy frigate carried `180–250` hands able to rotate fresh pumping watches, whereas an equivalent merchant brig carried `10–16` sailors. `DoctrinePriors` across eras and flags are paired below with a 24-hour simulation of hurricane pumping stamina $E_{\text{crew}}(t)$ and its progressive hull-flooding multiplier.
 """),
         _code("""
 doctrine_rows = []
@@ -1207,7 +1204,7 @@ plt.show()
         _md(r"""
 ## 2. Navigator "Phantom Position" Dead-Reckoning Belief vs. Coastal Shoal Surprise
 
-Under overcast storm skies without celestial sights, pre-GPS navigators cannot measure subsurface boundary-current drift ($1.5\text{ m/s}$ northward Florida Current). Below I trace true vs. believed latitude over 16 hours until the vessel unexpectedly shoals onto an `18 m` outer reef bank, triggering a sudden coastal surprise reset.
+Under overcast storm skies without celestial sights, pre-GPS navigators cannot measure subsurface boundary-current drift ($1.5\text{ m/s}$ northward Florida Current). The simulation below traces true versus believed latitude over 16 hours until the vessel shoals onto an `18 m` outer reef bank, triggering a coastal surprise reset.
 """),
         _code("""
 sim_hours = np.arange(0, 16.5, 0.5)
@@ -1297,7 +1294,7 @@ plt.show()
         _md(r"""
 ## 4. Controlled 11-Wreck Out-of-Sample Accuracy Ablation: Does Psychology Help or Degrade Accuracy?
 
-To test objectively whether adding human & captain psychology improves or degrades localization accuracy, I compare three seed-matched configurations across all **10 canonical historical benchmarks** plus ***Queen Anne's Revenge* (1718)**:
+Seed-matched comparison across all **10 canonical historical benchmarks** plus ***Queen Anne's Revenge* (1718)** testing whether human and captain crisis modeling improves or degrades localization accuracy:
 
 1. **`Off` (Pure Physics Baseline)**: Ocean currents, winds, ERA5-Wave/IBTrACS waves, Stokes drift, CUDEM/CRM/reef bathymetry, and mechanical hull damage thresholds.
 2. **`Doctrine Only` (`Year` $\times$ `Flag` $\times$ `Service`, Neutral Captain)**: Institutional priors without captain-specific biographical traits ($\Delta\boldsymbol{\theta}_{\text{captain}} = \mathbf{0}$).
@@ -1375,20 +1372,20 @@ plt.show()
 def build_nb08(nb_dir: Path) -> None:
     cells = [
         _md(r"""
-# 08 — Visual Justification of Simulation & Machine Learning Hyperparameter Choices
+# 08 — Hyperparameter & Simulation Design Sweeps
 
-Every numeric setting in my simulation engine and machine learning pipelines was chosen empirically rather than guessed. In this notebook, I document and plot the trade-off curves behind each major number choice across the repository:
+Empirical validation, convergence, and sensitivity curves underlying the numeric settings in **PROWL**:
 
-| Component | Parameter | Chosen Value | Candidates Tested | Why I Chose This Value |
+| Component | Parameter | Selected Value | Candidates Tested | Selection Criterion |
 | :--- | :--- | :---: | :---: | :--- |
-| **Monte Carlo Ensemble** | `num_particles` ($N$) | **`300`** | `50, 80, 140, 200, 300, 500` | Error elbow (`8.43 km` mean / `7.87 km` median, `10/10` in 95% HPD); `500` plateaus at `8.53 km` for `+49%` runtime |
-| **RK2 Time Integration** | `dt_seconds` ($\Delta t$) | **`300 s` (`5 min`)** | `1, 2.5, 5, 10, 15, 30 min` | `2.5 min` RK2 midpoints (`~225 m` step) match `1 min` within `<0.4 km` seed noise at `~4×` faster runtime |
-| **Cross-Validation** | `n_splits` ($K$) & grouping | **`K = 5` (`GroupKFold` / `1°×1°` block)** | `K ∈ {2, 3, 5, 8, 10}`, Random vs. Grouped | `K = 5` balances fold variance and runtime; grouping stops same-buoy and same-harbor memorization |
-| **KNN Classifiers** | `n_neighbors` ($k$) | **`k = 15`** (`k = 11` on `N=783`) | `1, 3, 5, 7, 11, 15, 21, 31, 45` | Minimum OOF drift error / peak Macro-F1 on `3,267–4,541` rows; smaller `590`-train cohort peaks at `k = 11` |
-| **Residual Regression** | `Ridge` / `LASSO` $\alpha$ | **`Ridge α = 2000` (drift), `200` (depth); `LASSO α = 50` / `0.005`** | Log grids across `10⁻³ .. 10⁴` | Minimum 5-fold grouped/spatial-block RMSE; controls variance across `300+` degree-2 interaction terms |
-| **Spatial & Regime Clustering** | `DBSCAN` ($\epsilon, m$), `PCA`, `k-means` | **`eps = 35 km, m = 15`; `5 PCs`; `k = 5`** | `eps ∈ [10..100] km`, `1..7 PCs`, `k ∈ [2..8]` | `35 km` sits at the 15-NN Haversine knee; `5` PCs cross `≥90%` variance (`97.1%`); `k = 5` balances inertia elbow & silhouette |
+| **Monte Carlo Ensemble** | `num_particles` ($N$) | **`300`** | `50, 80, 140, 200, 300, 500` | Error elbow (`8.43 km` mean / `7.87 km` median, `10/10` in 95% HPD); `500` plateaus at `8.53 km` |
+| **RK2 Time Integration** | `dt_seconds` ($\Delta t$) | **`300 s` (`5 min`)** | `1, 2.5, 5, 10, 15, 30 min` | `2.5 min` RK2 midpoints (`~225 m` step) match `1 min` within seed variance while cutting runtime |
+| **Cross-Validation** | `n_splits` ($K$) & grouping | **`K = 5` (`GroupKFold` / `1°×1°` block)** | `K ∈ {2, 3, 5, 8, 10}`, Random vs. Grouped | `K = 5` balances fold variance and runtime; grouping prevents same-buoy and same-harbor leakage |
+| **KNN Classifiers** | `n_neighbors` ($k$) | **`k = 15`** (`k = 11` on `N=783`) | `1, 3, 5, 7, 11, 15, 21, 31, 45` | Minimum OOF drift error / stabilized Macro-F1 on `3,267–4,541` rows; `590`-train cohort peaks at `k = 11` |
+| **Residual Regression** | `Ridge` / `LASSO` $\alpha$ | **`Ridge α = 2000` (drift), `200` (depth); `LASSO α = 50` / `0.005`** | Log grids across `10⁻³ .. 10⁴` | Minimum 5-fold grouped/spatial-block RMSE across `300+` degree-2 interaction terms |
+| **Spatial & Regime Clustering** | `DBSCAN` ($\epsilon, m$), `PCA`, `k-means` | **`eps = 35 km, m = 15`; `5 PCs`; `k = 5`** | `eps ∈ [10..100] km`, `1..7 PCs`, `k ∈ [2..8]` | `35 km` sits at the 15-NN Haversine knee; `5` PCs cross `≥90%` variance (`97.1%`); `k = 5` balances inertia & silhouette |
 | **Cyclone Time Series** | `ARMA(p, q)` & `SARIMA` | **`ARMA(3, 0, 3)` & `SARIMA(1,0,1)(1,0,1,12)`** | `(p, q) ∈ {0..3} × {0..3}` | Minimum `1950–2014` training AIC (`1,749.2`) and best `2015–2025` rolling 1-step holdout $R^2$ (`0.680`) |
-| **Spatial KDE Closure** | Pooling weights $(w, \gamma)$ | **`w = 0.35`, `γ = 0.45`** | `w ∈ [0..0.8]`, `γ ∈ [0..1.0]` | Minimizes 10-wreck localization error while maintaining `100%` (`10/10`) 95% HPD containment without over-shrinking contours |
+| **Spatial KDE Closure** | Pooling weights $(w, \gamma)$ | **`w = 0.35`, `γ = 0.45`** | `w ∈ [0..0.8]`, `γ ∈ [0..1.0]` | Lowers 10-wreck localization error while maintaining `100%` (`10/10`) 95% HPD containment |
 """),
         _code("""
 import json
@@ -1437,13 +1434,13 @@ ts_df = pd.read_csv(REPO_ROOT / "data/processed/ibtracs_caribbean_monthly.csv")
 print(f"Loaded catalogs: {len(ms_df):,} wrecks | {len(wiki_df):,} archival vessels | {len(gdp_df):,} drifter legs | {len(ts_df):,} cyclone months")
 """),
         _md("""
-## 1. Why I Chose `N = 300` Monte Carlo Particles and `dt = 5 min` (`300 s`) RK2 Time Steps
+## 1. Monte Carlo Ensemble Size (`N = 300`) & RK2 Integration Time Step (`dt = 5 min`)
 
-To choose the ensemble particle count $N$ and integration step $\\Delta t$, I swept:
-1. **`N ∈ {50, 80, 140, 200, 300, 500}`** across all 10 withheld historical shipwrecks (`1622–2015`, `seed = 42`), tracking mean/median peak localization error (`km`), 95%/80%/50% contour containment, and total wall-clock runtime (`seconds`).
-2. **`dt ∈ {1, 2.5, 5, 10, 15, 30}` minutes** across five random seeds on four representative depth and storm regimes (*Urca de Lima* `4 m` surf bar, *Atocha* `17 m` reef, *SS Central America* `2,200 m` hurricane, and *SS El Faro* `4,694 m` eyewall).
+Empirical sweeps evaluating ensemble particle count $N$ and RK2 time step $\\Delta t$:
+1. **`N ∈ {50, 80, 140, 200, 300, 500}`** across all 10 withheld historical shipwrecks (`1622–2015`, `seed = 42`), tracking mean/median peak localization error (`km`), 95%/80%/50% contour containment, and runtime.
+2. **`dt ∈ {1, 2.5, 5, 10, 15, 30}` minutes** across three random seeds on four depth and storm regimes (*Urca de Lima* `4 m` surf bar, *Atocha* `17 m` reef, *SS Central America* `2,200 m` hurricane, and *SS El Faro* `4,694 m` eyewall).
 
-At **`N = 300`**, both mean error (**`8.43 km`**) and median error (**`7.87 km`**) reach their elbow while holding **`10/10` (`100%`)** 95% containment; pushing to `500` particles increases runtime by `+49%` with zero accuracy gain (`8.53 km` mean). Similarly, because my RK2 integrator already checks reef grounding at every half-step (`2.5 min`, or `~225 m` spatial travel in a hurricane), **`dt = 5 min`** matches `dt = 1 min` within `< 0.4 km` seed noise while running `~4×` faster, whereas steps `≥ 15 min` start skipping narrow outer coral crests.
+At **`N = 300`**, both mean error (**`8.43 km`**) and median error (**`7.87 km`**) reach their elbow while holding **`10/10` (`100%`)** 95% containment; `500` particles plateaus at `8.53 km`. Because the RK2 integrator evaluates reef grounding at every half-step (`2.5 min`, `~225 m` travel in hurricane drift), **`dt = 5 min`** converges within seed variance of `dt = 1 min` at substantially lower runtime.
 """),
         _code("""
 sweep_cache_path = REPO_ROOT / "data/processed/simulation_hyperparameter_sweeps.json"
@@ -1549,11 +1546,11 @@ plt.tight_layout()
 plt.show()
 """),
         _md(r"""
-## 2. Why I Chose `K = 5` Folds and Grouped / Spatial-Block Cross-Validation
+## 2. Cross-Validation Fold Count (`K = 5`) & Anti-Leakage Grouping
 
-Two common pitfalls distort evaluation on oceanographic and geospatial data:
-1. **Too few or too many folds ($K$):** At $K = 2\text{–}3$, each fold drops `33%–50%` of training buoys, inflating bias; at $K = 10$, fold variance across smaller buoy clusters rises while compute doubles. Below I sweep $K \in \{2, 3, 5, 8, 10\}$ under `GroupKFold(drifter_id)`, confirming **`K = 5`** (`80%` train / `20%` validation groups) sits at the bias–variance knee.
-2. **Data leakage from random `KFold`:** Consecutive 24-hour fixes from the *same drifter buoy* share persisting eddy velocities, and two shipwrecks inside the *same `1° × 1°` harbor block* share identical ETOPO bathymetric grid bias. Below I compare **Leaky Random 5-Fold CV**, **Strict `GroupKFold` / Spatial-Block 5-Fold CV**, and **True Unseen Test Error**—showing that random splits optimistically understate error, while 5-fold grouped/spatial-block CV matches true out-of-sample generalization.
+Two evaluation choices govern oceanographic and geospatial cross-validation:
+1. **Fold count ($K \in \{2, 3, 5, 8, 10\}$):** At $K = 2\text{–}3$, each fold drops `33%–50%` of training buoys, inflating bias; at $K = 10$, fold variance across smaller buoy clusters rises while compute doubles. Under `GroupKFold(drifter_id)`, **`K = 5`** (`80%` train / `20%` validation groups) sits at the bias–variance knee.
+2. **Grouped & spatial-block splitting vs. random `KFold`:** Consecutive 24-hour fixes from the same drifter buoy share persisting eddy velocities, and shipwrecks inside the same `1° × 1°` harbor block share ETOPO bathymetric grid bias. Comparing **Leaky Random 5-Fold CV**, **Strict `GroupKFold` / Spatial-Block 5-Fold CV**, and **Unseen Holdout Test Error** shows how random splits optimistically understate error.
 """),
         _code("""
 base_gdp = run_physics_baseline_scenarios(gdp_df)
@@ -1667,17 +1664,19 @@ axes[1].set_xticklabels(x_lbls)
 axes[1].set_ylabel("Normalized Error Metric")
 axes[1].set_title("Why Grouped & Spatial-Block CV Prevents Optimistic Leakage")
 axes[1].legend(fontsize=8.3)
+display(pd.DataFrame([
+    {"task": "24h Buoy Drift (Mean Error, km)", "leaky_random_5fold": round(leaky_buoy_km, 3), "strict_grouped_5fold": round(group_buoy_km, 3), "unseen_holdout_test": round(holdout_buoy_km, 3)},
+    {"task": "Sounded Wreck Depth (log1p RMSE)", "leaky_random_5fold": round(leaky_depth_rmse, 3), "strict_grouped_5fold": round(block_depth_rmse, 3), "unseen_holdout_test": round(holdout_depth_rmse, 3)},
+]))
 plt.tight_layout()
 plt.show()
-print(f"Buoy 24h Error   -> Leaky Random CV: {leaky_buoy_km:.3f} km | GroupKFold(buoy): {group_buoy_km:.3f} km | Unseen Test Buoys: {holdout_buoy_km:.3f} km")
-print(f"Depth log1p RMSE -> Leaky Random CV: {leaky_depth_rmse:.3f}    | 1°×1° Spatial CV: {block_depth_rmse:.3f}    | Holdout Test     : {holdout_depth_rmse:.3f}")
 """),
         _md(r"""
-## 3. Why I Chose `KNN k = 15` on Large Catalogs and `k = 11` on the 783-Vessel Cohort
+## 3. `KNN` Neighbor Count Sweep (`k = 15` vs. `k = 11`)
 
-Distance-weighted `KNeighborsClassifier` exhibits a classic bias–variance U-curve in $k$: small $k \in \{1, 3\}$ memorizes noisy single-record boundaries, whereas overly large $k \ge 35$ blurs minority classes. Sweeping $k \in \{1, 3, 5, 7, 11, 15, 21, 31, 45\}$ using strictly out-of-fold training CV shows:
-- On larger catalogs (`4,541` training buoy legs for Top-3 physics scenario weighting and `4,339` NOAA S-57 navigation wrecks), validation performance stabilizes right at **`k = 15`**.
-- On the smaller **`783`-vessel** archival casualty-fate cohort (`590` training vessels across 4 imbalanced classes), Macro-F1 peaks earlier at **`k = 11`** before larger neighborhoods wash out minority combat/beached classes.
+Distance-weighted `KNeighborsClassifier` exhibits a bias–variance trade-off in $k$: small $k \in \{1, 3\}$ overfits single-record boundaries, whereas large $k \ge 35$ oversmooths minority classes. Out-of-fold sweeps across $k \in \{1, 3, 5, 7, 11, 15, 21, 31, 45\}$ show:
+- On larger catalogs (`4,541` training buoy legs for Top-3 physics scenario weighting and `4,339` NOAA S-57 navigation wrecks), validation error and Macro-F1 stabilize at **`k = 15`**.
+- On the **`783`-vessel** archival casualty-fate cohort (`590` training vessels across 4 imbalanced classes), Macro-F1 peaks at **`k = 11`**.
 """),
         _code("""
 k_grid = [1, 3, 5, 7, 11, 15, 21, 31, 45]
@@ -1821,13 +1820,13 @@ plt.tight_layout()
 plt.show()
 """),
         _md(r"""
-## 5. Unsupervised Clustering, Time-Series Order & Spatial Opinion-Pooling Choices
+## 5. Unsupervised Clustering, Time-Series Order & Spatial Opinion-Pooling Sweeps
 
-Finally, I verify the remaining structural and Bayesian fusion numbers:
-1. **Haversine `DBSCAN` (`eps = 35 km`, `min_samples = 15`):** Sorting the curved-Earth distance from each of the `5,647` shipwrecks to its 15th nearest neighbor reveals a sharp geometric knee right at **`35 km`**—separating dense coastal/reef hazard chains (`11` corridors) from isolated pelagic losses (`701` noise sites, `12.4%`).
-2. **`PCA` (`5` PCs) & `k-means` (`k = 5`):** `4` principal components explain `89.1%` of training variance, so my `≥ 90%` variance rule selects **`5` PCs (`97.1%`)**; across $k \in \{2..8\}$, **`k = 5`** sits at the inertia elbow where silhouette score recovers before micro-splitting sub-basins.
-3. **Deseasonalized `ARMA(p, q)` Grid Search (`p, q ∈ {0..3}`):** Training `AIC` on `1950–2014` `log1p(ACE)` reaches its global minimum at **`ARMA(3, 0, 3)` (`AIC = 1,749.2`)**.
-4. **Logarithmic Opinion-Pooling Weight (`w = 0.35` in $P_{\text{fwd}}^{1-w} P_{\text{check}}^{w}$):** Re-scoring the saved `300`-particle 10-wreck forward and inverse-check seafloor grids across $w \in [0.0, 0.80]$ shows that `w = 0.0` (ignoring the paired-wreck inverse check) has higher localization error, while overly aggressive pooling ($w \ge 0.65$) shifts weight away from forward reef-grounding detail; **`w = 0.35`** sits cleanly inside the minimum-error, `100%`-containment operating window.
+Structural and Bayesian fusion diagnostics:
+1. **Haversine `DBSCAN` (`eps = 35 km`, `min_samples = 15`):** Sorting the curved-Earth distance from each of the `5,647` shipwrecks to its 15th nearest neighbor shows a geometric knee at **`35 km`**, separating coastal/reef hazard chains (`11` corridors) from isolated pelagic losses (`701` noise sites, `12.4%`).
+2. **`PCA` (`5` PCs) & `k-means` (`k = 5`):** `4` principal components explain `89.1%` of training variance, so the `≥ 90%` retention rule selects **`5` PCs (`97.1%`)**; across $k \in \{2..8\}$, **`k = 5`** sits at the inertia elbow where silhouette score recovers before micro-splitting sub-basins.
+3. **Deseasonalized `ARMA(p, q)` Grid Search (`p, q ∈ {0..3}`):** Training `AIC` on `1950–2014` `log1p(ACE)` reaches its minimum at **`ARMA(3, 0, 3)` (`AIC = 1,749.2`)**.
+4. **Logarithmic Opinion-Pooling Weight (`w = 0.35` in $P_{\text{fwd}}^{1-w} P_{\text{check}}^{w}$):** Sweeping $w \in [0.0, 0.80]$ across the `300`-particle 10-wreck suite reduces mean peak error from `8.80 km` ($w = 0.0$) down into the `8.28–8.43 km` minimum trough while maintaining `100%` (`10/10`) 95% HPD containment (`w = 0.35` avoids over-weighting smooth inverse Gaussians near sharp coastal reefs).
 """),
         _code("""
 # 1) DBSCAN 15-NN Haversine k-distance knee & eps sensitivity
@@ -1900,9 +1899,9 @@ plt.tight_layout()
 plt.show()
 """),
         _md("""
-## 6. Combined Summary Figure for Project Documentation (`docs/assets/hyperparameter_selection.png`)
+## 6. Combined Summary Figure (`docs/assets/hyperparameter_selection.png`)
 
-Below I save a six-panel summary chart into `docs/assets/hyperparameter_selection.png` so readers of `docs/benchmarks_and_data.md` can inspect all core numeric choices at a glance.
+Six-panel summary figure exported to `docs/assets/hyperparameter_selection.png` and referenced in `docs/benchmarks_and_data.md`.
 """),
         _code("""
 reg_res = fit_casualty_regimes_pca_kmeans(ms_df, n_clusters=5, random_state=42)
@@ -1980,12 +1979,11 @@ ax.set_ylabel("DBSCAN 15-NN Distance (km)", color="#475569")
 ax_r.set_ylabel("Silhouette Score", color="#0f766e")
 ax_r.legend(loc="upper right", fontsize=7.8)
 
-fig.suptitle("Empirical Hyperparameter & Simulation Design Choices Across Stochastic Marine Drift", fontsize=13.5, fontweight="bold")
+fig.suptitle("PROWL — Empirical Hyperparameter & Simulation Design Choices", fontsize=13.5, fontweight="bold")
 out_fig = REPO_ROOT / "docs/assets/hyperparameter_selection.png"
 out_fig.parent.mkdir(parents=True, exist_ok=True)
 fig.savefig(out_fig, dpi=180, bbox_inches="tight")
 plt.show()
-print(f"Saved summary figure -> {out_fig} ({out_fig.stat().st_size / 1024:.1f} KB)")
 """),
     ]
     _write_nb(cells, nb_dir / "08_hyperparameter_and_simulation_choices.ipynb")

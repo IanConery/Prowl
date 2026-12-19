@@ -1,4 +1,4 @@
-"""Global configuration management for Stochastic Marine Drift using pydantic-settings."""
+"""Global configuration management for PROWL using pydantic-settings."""
 
 from pathlib import Path
 from typing import Optional

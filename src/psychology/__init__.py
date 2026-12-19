@@ -1,4 +1,4 @@
-"""Experimental human & captain decision-making sub-package for Stochastic Marine Drift.
+"""Experimental human & captain decision-making sub-package for PROWL.
 
 Couples Klein's Recognition-Primed Decision (RPD) framing, Kahneman-Tversky Prospect Theory,
 ``year x flag x service_type`` maritime doctrine priors, navigator dead-reckoning belief state

@@ -109,7 +109,7 @@ def main() -> int:
     html_path = render_voyage_map_html(
         results,
         out_dir / f"{tag}.html",
-        title="Stochastic Marine Drift — Zero-LKP Voyage Search Atlas",
+        title="PROWL — Zero-LKP Voyage Search Atlas",
     )
     sum_path = out_dir / f"{tag}_summary.json"
     sum_path.write_text(json.dumps(rows, indent=2), encoding="utf-8")

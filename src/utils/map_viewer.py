@@ -644,7 +644,7 @@ if (CASE_KEYS.length > 0) renderCase(CASE_KEYS[0]);
 def render_search_map_html(
     results: Mapping[str, CaseBenchmarkResult],
     out_html_path: str | Path,
-    title: str = "Stochastic Marine Drift — Shipwreck Search Atlas",
+    title: str = "PROWL — Shipwreck Search Atlas",
 ) -> Path:
     """Render one or more CaseBenchmarkResult objects to a standalone interactive Leaflet HTML map."""
     payload = {k: serialize_case_for_map(k, r) for k, r in results.items()}

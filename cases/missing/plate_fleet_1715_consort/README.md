@@ -22,9 +22,9 @@ Unverified primary ballast mound of a 1715 Spanish Plate Fleet consort driven on
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place this unlocated 650-ton 1715 *Flota* consort along the outer Sebastian–Vero barrier reef platform rather than inside the heavily salvaged inner surf zone for three physical reasons:
+The search posterior concentrates this unlocated 650-ton 1715 *Flota* consort along the outer Sebastian–Vero barrier reef platform rather than inside the heavily salvaged inner surf zone for three physical reasons:
 
 1. **High-Poop Galleon Windage vs. Onshore Hurricane Surge**: With `38.0 m` hull length, `3.6 m` freeboard, and `26.0 m` standing rig height ($R_w \approx 1.39$), the July 31, 1715 hurricane's east-northeasterly eyewall drove the straggling northern-flank galleon shoreward across the northward Florida Current before progressive hull flooding and dismasting cut her surface leeway.
 2. **10 m CUDEM Surf-Bar & Reef-Crest Grounding**: Resolving the Treasure Coast shelf with `~10 m` NOAA CUDEM bathymetry, mapped S-57 coral/rock shoals, and a `-0.38 m` Little Ice Age sea-level offset causes a `4.8 m`-draft galleon under `7.5 m` breaking hurricane seas to strike the outer `6–18 m` reef line kilometers seaward of the beach where lighter upper-works washed ashore.
@@ -65,6 +65,6 @@ Shallow carbonate hardbottom and sand-veneered reef ridges (`10–22 m`). Ideal 
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

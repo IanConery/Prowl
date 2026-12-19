@@ -22,12 +22,12 @@
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place *SS Sylvia L. Ossa* roughly `145–155 nmi` west-southwest of Bermuda—southwest of where the US Coast Guard recovered her empty lifeboat and oil slick on October 17, 1976:
+The search posterior places *SS Sylvia L. Ossa* roughly `145–155 nmi` west-southwest of Bermuda—southwest of where the US Coast Guard recovered her empty lifeboat and oil slick on October 17, 1976:
 
 1. **Hourly October 1976 ERA5 Extratropical Gale**: Hourly ERA5 wind fields confirm an intense SW-to-NE gale (`8.5 m` waves, steep crossed swell) sweeping across *Sylvia L. Ossa*'s westbound/NW Philadelphia track on October 15, 1976.
-2. **Reverse Backtracking of the Oct 17 Lifeboat & Slick**: Because the lifeboat and surface debris drifted northeastward for ~20 hours under strong SW gale winds and Stokes drift before USCG aircraft sighted them at `32.35°N, 67.10°W`, rewinding that sighting backward intersects the forward heavy-ore bulk-carrier drift cloud cleanly near `32.07°N, 67.44°W`—shrinking the search zone by **`87.5%`**.
+2. **Reverse Backtracking of the Oct 17 Lifeboat & Slick**: Because the lifeboat and surface debris drifted northeastward for ~20 hours under strong SW gale winds and Stokes drift before USCG aircraft sighted them at `32.35°N, 67.10°W`, rewinding that sighting backward intersects the forward heavy-ore bulk-carrier drift cloud cleanly near `32.20°N, 67.50°W`—shrinking the search zone by **`86.4%`**.
 3. **5,000 m Abyssal Glide & Slender-Hull Breakup**: At `179.8 m` length (`22,500 t`, `dense_bullion_ore`), rapid flooding of forward ore holds in `5,035 m` water produces a compact abyssal debris field displaced ~1–2 km laterally during the 20-minute plunge.
 
 ### Field Survey & Acoustic Considerations
@@ -59,6 +59,6 @@ Sargasso Sea abyssal plain (`~5,000 m`). Flat pelagic sediment offers high acous
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

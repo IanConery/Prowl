@@ -22,9 +22,9 @@
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place the main hull of *SS Marine Sulphur Queen* along the outer continental slope southwest of Dry Tortugas—upstream of where her floating debris emerged near Key West—based on bidirectional closure between her missed February 4, 1963 radio check-in and the February 20 USCG debris recovery:
+The search posterior places the main hull of *SS Marine Sulphur Queen* along the outer continental slope southwest of Dry Tortugas—upstream of where her floating debris emerged near Key West—based on bidirectional closure between her missed February 4, 1963 radio check-in and the February 20 USCG debris recovery:
 
 1. **Sub-Daily Frontal Gale & Gulf Stream Shear**: In early February 1963, a strong winter frontal gale blew south-southeastward across an eastbound `0.75 m/s` Florida Current entrance jet. A deeply laden `16,300 t` T2-SE-A1 molten-sulphur tanker (`9.2 m` draft, low freeboard-to-draft ratio) experiences heavy wave-steepness stress where northwesterly gale waves oppose/cross the boundary jet.
 2. **32-Hour Downstream Debris Rewind**: Floating lifejackets, a foghorn, and a nameplate board recovered `12–15 nmi` SW of Key West have high surface windage and current coupling (`FLOATING_DEBRIS_PROFILE`). Rewinding those light floating items backward against the east-flowing Florida Straits jet places their water-entry zone south/southwest of the Tortugas bank—not near Key West itself.
@@ -72,6 +72,6 @@ Outer carbonate terrace sloping into the western Florida Straits (`140–400 m`)
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

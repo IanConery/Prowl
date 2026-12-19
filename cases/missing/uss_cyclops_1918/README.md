@@ -22,9 +22,9 @@
 
 ---
 
-## Why I Place the Wreck Here
+## Localization Rationale
 
-I place *USS Cyclops (AC-4)* west-northwest of her projected Barbados–Baltimore Great Circle crossing north of the Puerto Rico Trench based on heavy-ore hull physics and March 1918 reanalysis:
+The search posterior places *USS Cyclops (AC-4)* west-northwest of her projected Barbados–Baltimore Great Circle crossing north of the Puerto Rico Trench based on heavy-ore hull physics and March 1918 reanalysis:
 
 1. **Dense Manganese Ore Loading & Asymmetric Trim**: Carrying `~10,800 tons` of dense manganese ore (`19,360 t` displacement, `L/B = 8.34`) with a reported cracked starboard cylinder reducing steaming speed, *Cyclops* had minimal reserve buoyancy and high longitudinal bending stress in steep head/beam seas.
 2. **Antilles Current & Trade-Gale Drift**: Under strong ENE winds and the WNW-flowing Antilles Current north of Puerto Rico and Hispaniola, disabled surface drift and paired-wreck inverse verification (`InverseBacktrackModel`) shift the highest-probability corridor westward along the northern trench margin (`19.8°N, 66.6°W`).
@@ -59,6 +59,6 @@ Extreme abyssal / trench topography (`5,200–7,800 m`). Requires full-ocean-dep
 | Stamp | Value |
 | :--- | :--- |
 | **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `stochastic-marine-drift@0b17051` |
+| **Repository Revision** | `prowl@0b17051` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |
