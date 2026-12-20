@@ -1,8 +1,8 @@
-# PROWL: Probabilistic Ocean Wreck Localization
+## **PR**obabilistic **O**cean **W**reck **L**ocalization
 
-**PROWL** (**PR**obabilistic **O**cean **W**reck **L**ocalization) combines ocean physics, historical weather archives, and machine learning to reconstruct how disabled ships drift, sink, and settle on the seafloor—producing ranked search zones for unlocated historical shipwrecks.
+**Prowl** combines ocean physics, historical weather archives, and machine learning to reconstruct how disabled ships drift, sink, and settle on the seafloor—producing ranked search zones for unlocated historical shipwrecks.
 
-Validated across the Caribbean, Gulf of Mexico, and Western Atlantic (and adaptable to other ocean basins by swapping regional bathymetry and weather grids), PROWL converts uncertain archival logs and distress reports into Highest Posterior Density (HPD) search polygons, storm-scatter estimates, GeoJSON survey layers, and standalone interactive HTML maps.
+Validated across the Caribbean, Gulf of Mexico, and Western Atlantic (and adaptable to other ocean basins by swapping regional bathymetry and weather grids), Prowl converts uncertain archival logs and distress reports into Highest Posterior Density (HPD) search polygons, storm-scatter estimates, GeoJSON survey layers, and standalone interactive HTML maps.
 
 * **Interactive Explorer:** [**ianconery.github.io/Prowl**](https://ianconery.github.io/Prowl/) *(local bundle: [`docs/explorer/index.html`](docs/explorer/index.html))* — Inspect all 12 unfound shipwreck projections and 10 historical benchmarks in the browser with storm and drift timeline playback, ocean depth basemaps, an on-map symbol legend, and negative-survey testing.
 * **Documentation:** [Domain Primer & Glossary](docs/domain_primer_and_glossary.md) · [Technical Runbook](docs/runbook.md) · [Methodology](docs/methodology.md) · [Benchmarks & Data](docs/benchmarks_and_data.md)
