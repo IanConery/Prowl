@@ -63,7 +63,7 @@ def _query_arcgis_geojson(url: str, where: str, max_records: int = 1000) -> List
             "resultRecordCount": str(max_records),
             "f": "geojson",
         })
-        req = urllib.request.Request(f"{url}?{params}", headers={"User-Agent": "smd-drift/1.0"})
+        req = urllib.request.Request(f"{url}?{params}", headers={"User-Agent": "prowl/1.0"})
         max_bytes = 32 * 1024 * 1024
         with urllib.request.urlopen(req, timeout=30) as resp:
             raw = resp.read(max_bytes + 1)
@@ -91,7 +91,7 @@ def main(argv: List[str] | None = None) -> int:
 
     # 1. Natural Earth 10m Basin-Wide Barrier Reefs (Mesoamerican, Bahamas, Cuba, Virgin Islands)
     print(f"Fetching Natural Earth 10m Reefs: {NE_10M_REEFS_URL}")
-    req_ne = urllib.request.Request(NE_10M_REEFS_URL, headers={"User-Agent": "smd-drift/1.0"})
+    req_ne = urllib.request.Request(NE_10M_REEFS_URL, headers={"User-Agent": "prowl/1.0"})
     max_bytes = 32 * 1024 * 1024
     with urllib.request.urlopen(req_ne, timeout=25) as resp:
         raw_ne = resp.read(max_bytes + 1)

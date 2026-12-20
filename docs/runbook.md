@@ -26,7 +26,7 @@ PROWL targets **Python 3.11+** on Linux, macOS, or WSL2 with zero paid services 
 ```bash
 # Option A: Conda (recommended for pre-compiled GDAL / GEOS / PROJ / NetCDF4)
 conda env create -f environment.yml
-conda activate smd-drift
+conda activate prowl
 pip install -e ".[dev]"
 
 # Option B: Python venv (requires system libgdal, libgeos, libproj, libnetcdf headers)

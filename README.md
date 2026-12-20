@@ -129,7 +129,7 @@ All datasets are public and free with zero API keys required. Full setup and reb
 ```bash
 # 1. Create environment and run test suite
 conda env create -f environment.yml
-conda activate smd-drift
+conda activate prowl
 pytest -q
 
 # 2. Run a 300-particle search on a single unfound wreck and export GeoJSON + HTML map

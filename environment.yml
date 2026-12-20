@@ -1,4 +1,4 @@
-name: smd-drift
+name: prowl
 channels:
   - conda-forge
   - pytorch

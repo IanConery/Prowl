@@ -188,7 +188,7 @@ def _export_f32_grid(
         "interpolation": "+RSP_BilinearInterpolation",
         "f": "image",
     })
-    req = urllib.request.Request(f"{service_url}?{params}", headers={"User-Agent": "smd-drift/1.0"})
+    req = urllib.request.Request(f"{service_url}?{params}", headers={"User-Agent": "prowl/1.0"})
     max_bytes = 64 * 1024 * 1024
     with urllib.request.urlopen(req, timeout=35) as resp:
         raw = resp.read(max_bytes + 1)
