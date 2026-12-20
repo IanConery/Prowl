@@ -72,6 +72,7 @@ class CompositeBathymetricGrid(BathymetricGrid):
         coastal_tiles: Tuple[CoastalReliefTile, ...] = (),
         collar_deg: float = 0.015,
         reef_mask: Optional[ReefCrestMask] = None,
+        residual_grid: Optional[object] = None,
     ) -> None:
         super().__init__(
             lats=base_grid.lats,
@@ -84,6 +85,7 @@ class CompositeBathymetricGrid(BathymetricGrid):
         )
         self.collar_deg: float = collar_deg
         self.reef_mask: Optional[ReefCrestMask] = reef_mask
+        self.residual_grid: Optional[object] = residual_grid
 
     @property
     def tile_ids(self) -> Tuple[str, ...]:
@@ -119,8 +121,17 @@ class CompositeBathymetricGrid(BathymetricGrid):
         return super().sample_depth_bilinear(lat, lon)
 
     def sample_depth_bilinear(self, lat: float, lon: float) -> float:
-        """Query ~10 m CUDEM -> ~90 m CRM -> 30s ETOPO 2022, clamped against mapped coral reef crests."""
+        """Query ~10 m CUDEM -> ~90 m CRM -> 30s ETOPO 2022, with sub-grid ML shoaling on coarse pixels."""
         depth_val = self._sample_tile_hierarchy(lat, lon, start_idx=0)
+
+        # Apply sub-grid ML sounded-depth shoaling correction strictly outside ~10 m CUDEM / ~90 m U.S. CRM
+        # tiles (where coarse ~270-900 m pixels smooth out shallow non-U.S. coral heads and coastal bars).
+        if self.residual_grid is not None and 0.5 < depth_val < 60.0:
+            tile = self.matching_tile(lat, lon)
+            if tile is None:
+                depth_val = self.residual_grid.adjust_coarse_depth_m(lat, lon, depth_val, coarse_weight=1.0)
+            elif tile.resolution_tag == "noaa_dem_15s":
+                depth_val = self.residual_grid.adjust_coarse_depth_m(lat, lon, depth_val, coarse_weight=0.5)
 
         # Apply mapped S-57 / Natural Earth coral reef crests across all submerged marine cells
         # (including steep oceanic atoll walls where 30s ETOPO blurs narrow reefs to > 35 m).
@@ -163,20 +174,30 @@ def attach_coastal_crm_tiles(
     base_grid: BathymetricGrid,
     tiles_path: str | Path = DEFAULT_CRM_TILES_PATH,
     non_us_tiles_path: Optional[str | Path] = DEFAULT_NON_US_TILES_PATH,
+    use_residual_grid: bool = True,
 ) -> BathymetricGrid:
     """Wrap a base ETOPO BathymetricGrid with ~10 m CUDEM, ~90 m CRM, non-US 9s-15s DEM tiles & coral reef crests."""
     if isinstance(base_grid, CompositeBathymetricGrid):
         return base_grid
     tiles = load_coastal_crm_tiles(tiles_path)
+    residual_grid = None
     if non_us_tiles_path is not None and str(tiles_path) == DEFAULT_CRM_TILES_PATH:
         extra_tiles = load_coastal_crm_tiles(non_us_tiles_path)
         if extra_tiles:
             seen = {t.tile_id for t in tiles}
             tiles = tiles + tuple(t for t in extra_tiles if t.tile_id not in seen)
+        if use_residual_grid:
+            from src.models.bathymetry_residual import load_bathymetry_residual_grid
+            residual_grid = load_bathymetry_residual_grid()
     reef_mask = load_reef_crest_mask()
-    if not tiles and reef_mask is None:
+    if not tiles and reef_mask is None and residual_grid is None:
         return base_grid
-    return CompositeBathymetricGrid(base_grid=base_grid, coastal_tiles=tiles, reef_mask=reef_mask)
+    return CompositeBathymetricGrid(
+        base_grid=base_grid,
+        coastal_tiles=tiles,
+        reef_mask=reef_mask,
+        residual_grid=residual_grid,
+    )
 
 
 def save_coastal_crm_tiles(

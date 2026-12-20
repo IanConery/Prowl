@@ -14,9 +14,9 @@
 | :--- | :--- |
 | **Predicted Peak Resting Coordinate (MAP)** | **`25.9366°N, 90.7518°W`** |
 | **Mean Predicted Water Depth** | **`3,377 m`** |
-| **50% Core Search Zone** | **`769.7 km²`** |
-| **80% Search Zone** | **`1,773.7 km²`** |
-| **95% Search Zone** | **`3,326.2 km²`** *(down from `6,206.6 km²` naive radius — **`46.4%` reduction**)* |
+| **50% Core Search Zone** | **`769.8 km²`** |
+| **80% Search Zone** | **`1,771.5 km²`** |
+| **95% Search Zone** | **`3,321.9 km²`** *(down from `6,206.6 km²` naive radius — **`46.5%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `25.9200°N, 90.7500°W` (Tier 2, `Central Gulf of Mexico ~215 miles south of Marsh Island, Louisiana`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -44,7 +44,7 @@ Flat northern Sigsbee / central Gulf abyssal plain (`~3,350–3,450 m`). Despite
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 222.5\text{ m}^2$, $A_{\text{below}} = 112.9\text{ m}^2$, $R_w = 1.404$ |
 | **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m03` | Storm: `none` |
-| **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `paired_wreck_inverse` (91-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 
@@ -58,7 +58,7 @@ Flat northern Sigsbee / central Gulf abyssal plain (`~3,350–3,450 m`). Despite
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `prowl@0b17051` |
+| **Last Generated (UTC)** | `2026-12-20 05:49 UTC` |
+| **Repository Revision** | `prowl@3790145` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

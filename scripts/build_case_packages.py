@@ -32,6 +32,7 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.generate_doc_figures import _configure_style, _draw_bathymetry_and_land, _draw_hpd_polygons
 from src.ingest.dossier import WreckCaseDossier, discover_dossiers, load_dossier
 from src.models.bidirectional_search import get_cached_etopo_grid
+from src.models.inverse_backtracker import load_paired_found_wrecks
 from src.models.validation import CaseBenchmarkResult, HistoricalBenchmarkRunner
 from src.modules.coastline import get_cached_coastline_mask
 from src.utils.geo import METERS_PER_DEGREE_LAT
@@ -535,7 +536,7 @@ def _build_case_readme(
 | **Windage Area & Ratio ($R_w$)** | $A_{{\\text{{above}}}} = {prof.above_water_windage_area_m2:.1f}\\text{{ m}}^2$, $A_{{\\text{{below}}}} = {prof.below_water_lateral_area_m2:.1f}\\text{{ m}}^2$, $R_w = {prof.windage_ratio:.3f}$ |
 | **Bathymetry & Coastline Layer** | `{bi.bathymetry_source_label}` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `{bi.current_source_label}` | Storm: `{bi.storm_source}` |
-| **Closed-Loop Verification** | `{bi.inverse_check_label}` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `{bi.inverse_check_label}` ({len(load_paired_found_wrecks())}-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 

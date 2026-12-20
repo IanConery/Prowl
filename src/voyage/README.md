@@ -1,4 +1,6 @@
-# Port-to-Port Voyage-Intercept Search (`src/voyage/`)
+# Experimental Port-to-Port Voyage-Intercept Search (`src/voyage/`)
+
+> **Experimental Status:** `src/voyage/` is an experimental zero-LKP prototype decoupled from the primary Last Known Position (LKP) bidirectional search engine in **PROWL**. While the routing, storm-intercept, and HTML atlas code runs end-to-end (`tests/test_voyage_search.py`, `scripts/run_voyage_search.py`), the three-hypothesis weights (`H_storm`, `H_reef`, `H_structural`) use heuristic physical priors rather than cross-validated supervised calibration. Without an archival LKP or downstream debris sighting across 1,000–3,000 km passages, resulting 95% HPD regions remain coarse basin-scale triage corridors (`208,000–1,426,000 km²`, and wider than a fixed corridor buffer when no storm intercept narrows the transit) rather than local survey polygons.
 
 Port-to-port disappearance search in **PROWL** for historical losses where no Last Known Position (LKP) or downstream debris sighting was recorded—only **departure port**, **departure date**, **destination port**, and **vessel class**.
 

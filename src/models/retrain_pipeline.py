@@ -442,6 +442,28 @@ def retrain_models(
             inv_model.metrics.get("curated_benchmark_withheld_n", 0),
         )
 
+    # 6b. Refresh leak-free sub-grid sounded-depth bathymetry residual grid if multi-source catalog exists
+    from src.models.bathymetry_residual import (
+        DEFAULT_BATHY_RESIDUAL_GRID_PATH,
+        DEFAULT_MULTI_SOURCE_WRECKS_PATH,
+        train_and_save_bathymetry_residual_grid,
+    )
+
+    ms_path = resolve_data_path(DEFAULT_MULTI_SOURCE_WRECKS_PATH)
+    if ms_path.exists():
+        bathy_resid_out = os.path.join(out_dir, os.path.basename(DEFAULT_BATHY_RESIDUAL_GRID_PATH))
+        _, b_info = train_and_save_bathymetry_residual_grid(
+            wrecks_csv=ms_path,
+            paired_json=paired_path if paired_path.exists() else DEFAULT_PAIRED_WRECKS_PATH,
+            out_path=bathy_resid_out,
+        )
+        logger.info(
+            "Saved sub-grid bathymetry residual grid -> %s (train_wrecks=%d, shoaling_cells=%d)",
+            bathy_resid_out,
+            b_info.get("train_wrecks_n", 0),
+            b_info.get("shoaling_cells_n", 0),
+        )
+
     # 7. H2: Evaluate genuine out-of-sample Search Area Reduction (SAR) on held-out blind paired wrecks
     # (comparing predicted 95% HPD contours against independent hydrographic resting coordinates, never self-mean).
     from src.models.validation import HistoricalBenchmarkRunner

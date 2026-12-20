@@ -57,6 +57,8 @@ from src.modules.multi_source import (
     parse_noaa_awois_records,
     parse_noaa_enc_records,
     parse_osm_records,
+    parse_shom_heritage_records,
+    parse_ukho_emodnet_records,
     parse_wikidata_backfill,
     parse_wikidata_records,
 )
@@ -136,6 +138,10 @@ def run_multi_source_pipeline(
     osm_raw = json.loads((external_dir / "osm_wrecks_caribbean.json").read_text(encoding="utf-8"))
     boem_path = external_dir / "boem_deepwater_rov_wrecks.json"
     boem_raw = json.loads(boem_path.read_text(encoding="utf-8")) if boem_path.exists() else []
+    ukho_path = external_dir / "emodnet_ukho_caribbean.json"
+    ukho_raw = json.loads(ukho_path.read_text(encoding="utf-8")) if ukho_path.exists() else []
+    shom_path = external_dir / "emodnet_shom_caribbean.json"
+    shom_raw = json.loads(shom_path.read_text(encoding="utf-8")) if shom_path.exists() else []
 
     awois_recs, awois_stats = parse_noaa_awois_records(awois_raw)
     enc_recs, enc_stats = parse_noaa_enc_records(enc_raw, dedup_radius_m=200.0)
@@ -143,11 +149,17 @@ def run_multi_source_pipeline(
     wd_backfill = parse_wikidata_backfill(wd_bf_raw)
     osm_recs, osm_stats = parse_osm_records(osm_raw)
     boem_recs, boem_stats = parse_boem_rov_records(boem_raw)
+    ukho_recs, ukho_stats = parse_ukho_emodnet_records(ukho_raw, dedup_radius_m=150.0)
+    shom_recs, shom_stats = parse_shom_heritage_records(shom_raw)
 
     print(f"  Parsed NOAA AWOIS   : {awois_stats['kept']:,} wrecks (from {awois_stats['raw_total']:,}; dropped {awois_stats['dropped_non_ship']:,} non-ship, {awois_stats['dropped_disproved']} disproved)")
     print(f"  Parsed NOAA ENC     : {enc_stats['kept']:,} unique wrecks (from {enc_stats['raw_total']:,} raw across 4 chart scales)")
     print(f"  Parsed Wikidata     : {wd_stats['kept']:,} shipwrecks (from {wd_stats['raw_unique_qids']} QIDs; backfill table: {len(wd_backfill)})")
     print(f"  Parsed OSM Overpass : {osm_stats['kept']:,} shipwrecks (from {osm_stats['raw_total']:,}; dropped {osm_stats['dropped_non_ship']} non-ship)")
+    if ukho_recs:
+        print(f"  Parsed EMODnet UKHO : {ukho_stats['kept']:,} shipwrecks (from {ukho_stats['raw_total']:,}; dropped {ukho_stats['dropped_disproved_or_lifted']} disproved/lifted, {ukho_stats['dropped_non_ship']} non-ship)")
+    if shom_recs:
+        print(f"  Parsed EMODnet SHOM : {shom_stats['kept']:,} heritage shipwrecks (from {shom_stats['raw_total']:,})")
     if boem_recs:
         print(f"  Parsed BOEM ROV     : {boem_stats['kept']:,} deep-water archaeological shipwrecks")
 
@@ -314,8 +326,8 @@ def run_multi_source_pipeline(
             "macro_archetype": rec.get("macro_archetype"),
         })
 
-    all_candidates = wiki_spatial_candidates + boem_recs + wd_recs + osm_recs + awois_recs + enc_recs
-    print(f"  Pre-filter 5-source geocoded candidates: {len(all_candidates):,}")
+    all_candidates = wiki_spatial_candidates + boem_recs + wd_recs + shom_recs + osm_recs + awois_recs + ukho_recs + enc_recs
+    print(f"  Pre-filter multi-source geocoded candidates: {len(all_candidates):,}")
 
     # Batch bathymetry check on all candidates to remove deep inland river/monument records (>10m elev & >5km from sea)
     cand_bathy = batch_sample_bathymetry_features(

@@ -12,11 +12,11 @@ US Navy wooden motor patrol boat (SP-2365) assigned to Key West Seventh Naval Di
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`24.4357°N, 81.8862°W`** |
-| **Mean Predicted Water Depth** | **`212 m`** |
-| **50% Core Search Zone** | **`456.2 km²`** |
-| **80% Search Zone** | **`1,071.3 km²`** |
-| **95% Search Zone** | **`1,987.8 km²`** *(down from `6,734.6 km²` naive radius — **`70.5%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`24.4308°N, 81.8762°W`** |
+| **Mean Predicted Water Depth** | **`211 m`** |
+| **50% Core Search Zone** | **`439.0 km²`** |
+| **80% Search Zone** | **`1,018.6 km²`** |
+| **95% Search Zone** | **`1,900.5 km²`** *(down from `6,734.6 km²` naive radius — **`71.8%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `24.4800°N, 81.7500°W` (Tier 2, `Key West outer approach channel prior to Sept 9-10 1919 hurricane peak`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -44,7 +44,7 @@ Mixed patch-reef and outer shelf sand channels (`18–160 m`). Because a `13.7 m
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 34.8\text{ m}^2$, $A_{\text{below}} = 12.8\text{ m}^2$, $R_w = 1.647$ |
 | **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m09` | Storm: `noaa_ibtracs_track:UNNAMED_1919-09-09 18` |
-| **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `paired_wreck_inverse` (91-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 
@@ -57,7 +57,7 @@ Mixed patch-reef and outer shelf sand channels (`18–160 m`). Because a `13.7 m
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `prowl@0b17051` |
+| **Last Generated (UTC)** | `2026-12-20 05:49 UTC` |
+| **Repository Revision** | `prowl@3790145` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

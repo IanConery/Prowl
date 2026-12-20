@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`19.9223°N, 70.9406°W`** |
-| **Mean Predicted Water Depth** | **`401 m`** |
-| **50% Core Search Zone** | **`565.6 km²`** |
-| **80% Search Zone** | **`1,271.4 km²`** |
-| **95% Search Zone** | **`2,299.4 km²`** *(down from `8,447.9 km²` naive radius — **`72.8%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`19.9249°N, 70.9371°W`** |
+| **Mean Predicted Water Depth** | **`327 m`** |
+| **50% Core Search Zone** | **`504.6 km²`** |
+| **80% Search Zone** | **`1,175.8 km²`** |
+| **95% Search Zone** | **`2,115.7 km²`** *(down from `8,447.9 km²` naive radius — **`75.0%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `19.9000°N, 70.8200°W` (Tier 2, `Northern Hispaniola shelf off Puerto Plata and Isabel de Torres`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -44,7 +44,7 @@ High-energy northern Dominican carbonate reef terrace (`10–45 m`). Towed marin
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 170.8\text{ m}^2$, $A_{\text{below}} = 61.0\text{ m}^2$, $R_w = 1.673$ |
 | **Bathymetry & Coastline Layer** | `noaa_dem_15s+noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m04` | Storm: `none` |
-| **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `paired_wreck_inverse` (91-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 
@@ -58,7 +58,7 @@ High-energy northern Dominican carbonate reef terrace (`10–45 m`). Towed marin
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `prowl@0b17051` |
+| **Last Generated (UTC)** | `2026-12-20 05:49 UTC` |
+| **Repository Revision** | `prowl@3790145` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

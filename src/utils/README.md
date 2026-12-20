@@ -24,7 +24,7 @@ Predicted seafloor probability surfaces are evaluated against confirmed archaeol
 1. **HPD Contour Containment ($P_{50}, P_{80}, P_{95}$):** Tests whether the confirmed wreck site falls inside the non-rectangular 50%, 80%, and 95% Highest Posterior Density (HPD) polygons extracted from the ocean-masked 2D KDE surface.
 2. **Search Area Reduction (SAR %):** Reduction in 95% HPD polygon area relative to a circular uncertainty zone of radius $R_{\text{naive}}$ around the archival Last Known Position:
    $$\text{SAR} = \left(1 - \frac{A_{\text{model, 95\%}}}{A_{\text{naive}}}\right) \times 100\%$$
-   Across the 10 withheld historical shipwrecks (1622–2015, `N = 300` particles), the coupled engine achieves **`10/10` (`100.0%`)** 95%-contour containment, **`9/10` (`90.0%`)** 80%-contour containment, **`6/10` (`60.0%`)** 50%-contour containment, **`81.3%`** mean SAR, and **`8.43 km` mean / `7.87 km` median** peak localization error (alongside **`13/13` (`100.0%`)** containment, **`1.83 km`** mean peak error, and **`54.8%`** SAR on the 13 strictly blind NOAA AWOIS survey holdouts).
+   Across the 10 withheld historical shipwrecks (1622–2015, `N = 300` particles), the coupled engine achieves **`10/10` (`100.0%`)** 95%-contour containment, **`9/10` (`90.0%`)** 80%-contour containment, **`6/10` (`60.0%`)** 50%-contour containment, **`81.6%`** mean SAR, and **`8.43 km` mean / `7.74 km` median** peak localization error (alongside **`13/13` (`100.0%`)** containment, **`1.87 km`** mean peak error [`1.83 km` standalone inverse backtrack error], and **`55.1%`** SAR on the 13 strictly blind NOAA AWOIS survey holdouts).
 3. **MAP Peak Error (`km`):** Great-circle distance from the predicted Maximum A Posteriori (MAP) density peak to the confirmed wreck site.
 
 ---

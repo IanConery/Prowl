@@ -45,11 +45,11 @@ pytest -q
 
 ## 3. Reproducing Raw & Processed Datasets (Public, No API Keys)
 
-Processed catalogs (`data/processed/`), fitted JSON model weights, and environmental grids (`data/raw/environmental/`) are cached locally for offline execution. To rebuild or refresh from public servers (NOAA NCEI, NOAA ERDDAP, NOAA CO-OPS, Open-Meteo/ECMWF ERA5, Ifremer Global Argo GDAC, U.S. IOOS Glider DAC, Natural Earth, and Wikimedia):
+Processed catalogs (`data/processed/`), fitted JSON model weights, and environmental grids (`data/raw/environmental/`) are cached locally for offline execution. To rebuild or refresh from public servers (NOAA NCEI, NOAA ERDDAP, NOAA CO-OPS, EMODnet / UKHO / SHOM WFS, Open-Meteo/ECMWF ERA5, Ifremer Global Argo GDAC, U.S. IOOS Glider DAC, Natural Earth, and Wikimedia):
 
 ```bash
 # 1. Core bathymetry, coastlines, IBTrACS cyclones, AOML currents,
-#    NOAA GDP drifter legs, and the 5,647-wreck multi-source catalog:
+#    NOAA GDP drifter legs, and the 7,092-wreck multi-source catalog:
 python scripts/reproduce_data.py
 
 # 2. Supplemental 3D water-column (WOA23, Argo, IOOS gliders), CO-OPS storm surge,
@@ -109,7 +109,7 @@ print('10 Historical Benchmarks:', {k: exp[k] for k in keys})
 print('13 Blind AWOIS Holdouts :', {k: blind[k] for k in keys})
 "
 
-# 2. Refit and cross-validate the 78-wreck paired inverse backtracker (55 fit / 10 benchmark withheld / 13 blind holdout)
+# 2. Refit and cross-validate the 91-wreck paired inverse backtracker (68 fit / 10 benchmark withheld / 13 blind holdout)
 python -c "
 from src.models.inverse_backtracker import train_and_save_inverse_backtracker
 m = train_and_save_inverse_backtracker()
@@ -159,7 +159,7 @@ done
 | [`src/models/`](../src/models/README.md) | Forward drift, foundering survival, inverse verification, backtracking, and ML pipelines |
 | [`src/ingest/`](../src/ingest/README.md) | YAML dossier schemas, archival parsers, and navigation uncertainty priors |
 | [`src/psychology/`](../src/psychology/README.md) | Experimental captain and crew crisis decision layer (`off` by default) |
-| [`src/voyage/`](../src/voyage/README.md) & [`src/agents/`](../src/agents/README.md) | Port-to-port voyage-intercept routing and archival extraction compatibility shims |
+| [`src/voyage/`](../src/voyage/README.md) & [`src/agents/`](../src/agents/README.md) | Experimental zero-LKP port-to-port voyage prototype and archival extraction compatibility shims |
 | [`src/utils/`](../src/utils/README.md) | Geodesy, HPD contour metrics, and HTML map generators |
 | [`tests/`](../tests/) | `pytest` unit, physical-symmetry, anti-leakage, and regression tests |
 

@@ -48,6 +48,8 @@ EXTERNAL_FILES = (
     Path("data/raw/external/noaa_enc_wrecks_caribbean.json"),
     Path("data/raw/external/wikidata_caribbean_shipwrecks.json"),
     Path("data/raw/external/osm_wrecks_caribbean.json"),
+    Path("data/raw/external/emodnet_ukho_caribbean.json"),
+    Path("data/raw/external/emodnet_shom_caribbean.json"),
 )
 CURATED_STATIC_FILES = (
     Path("data/raw/external/agi_colonial_shipwrecks.json"),
@@ -110,11 +112,11 @@ def build_pipeline_commands(
     has_wiki = (root / WIKI_CLEANED_FILE).exists()
     missing_external = [p for p in EXTERNAL_FILES if not (root / p).exists()]
     if force or missing_external or (has_wiki and not (root / "data/raw/external/wikidata_wiki_backfill.json").exists()):
-        sources = ["awois", "enc", "wikidata", "osm"]
+        sources = ["awois", "enc", "wikidata", "osm", "emodnet_ukho", "emodnet_shom"]
         if has_wiki:
             sources.append("wikidata_backfill")
         commands.append((
-            "Fetch external shipwreck registries (NOAA AWOIS, NOAA ENC, Wikidata, OSM)",
+            "Fetch external shipwreck registries (NOAA AWOIS, NOAA ENC, Wikidata, OSM, EMODnet UKHO/SHOM)",
             [python_exe, "scripts/fetch_external_wrecks.py", "--sources", *sources],
         ))
 
@@ -163,6 +165,7 @@ def build_pipeline_commands(
                 "notebooks/05_historical_bidirectional_search.ipynb",
                 "notebooks/06_scenario_weighting_and_fate_classification.ipynb",
                 "notebooks/07_experimental_crew_psychology.ipynb",
+                "notebooks/08_hyperparameter_and_simulation_choices.ipynb",
             ],
         ))
 

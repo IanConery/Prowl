@@ -183,6 +183,8 @@ def fit_casualty_regimes_pca_kmeans(
             name = "Offshore Continental Shelf & Pelagic"
         elif med_slope >= 0.5:
             name = "Steep Caribbean Island & Reef Drop-Off"
+        elif mean_lat < 14.5 and mean_storms < 50.0:
+            name = "Low-Cyclone Southern Caribbean Shelf"
         elif mean_lat >= 30.0 and mean_storms >= 140.0:
             name = "Hurricane-Exposed Southeast US Coast"
         elif mean_lon <= -91.0:

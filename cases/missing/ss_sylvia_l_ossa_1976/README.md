@@ -12,10 +12,10 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`32.1956°N, 67.4950°W`** |
+| **Predicted Peak Resting Coordinate (MAP)** | **`32.1956°N, 67.5329°W`** |
 | **Mean Predicted Water Depth** | **`5,034 m`** |
 | **50% Core Search Zone** | **`661.7 km²`** |
-| **80% Search Zone** | **`1,583.9 km²`** |
+| **80% Search Zone** | **`1,591.4 km²`** |
 | **95% Search Zone** | **`2,959.8 km²`** *(down from `21,820.1 km²` naive radius — **`86.4%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `32.2000°N, 67.5000°W` (Tier 2, `~140 nmi west of Bermuda (last radio position report Oct 14-15, 1976)`) |
 | **Downstream Surface Clue** | `32.3500°N, 67.1000°W` (+20 h — USCG aerial sighting and recovery of empty lifeboat, lifejackets, and surface oil slick ~120 nmi west of Bermuda (Oct 17, 1976)) |
@@ -45,7 +45,7 @@ Sargasso Sea abyssal plain (`~5,000 m`). Flat pelagic sediment offers high acous
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 2243.9\text{ m}^2$, $A_{\text{below}} = 1720.3\text{ m}^2$, $R_w = 1.142$ |
 | **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m10` | Storm: `none` |
-| **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `paired_wreck_inverse` (91-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 
@@ -58,7 +58,7 @@ Sargasso Sea abyssal plain (`~5,000 m`). Flat pelagic sediment offers high acous
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `prowl@0b17051` |
+| **Last Generated (UTC)** | `2026-12-20 05:49 UTC` |
+| **Repository Revision** | `prowl@3790145` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

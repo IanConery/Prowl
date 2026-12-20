@@ -12,11 +12,11 @@ Unverified primary ballast mound of a 1715 Spanish Plate Fleet consort driven on
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`27.8529°N, 80.4325°W`** |
-| **Mean Predicted Water Depth** | **`16 m`** |
-| **50% Core Search Zone** | **`115.0 km²`** |
-| **80% Search Zone** | **`254.0 km²`** |
-| **95% Search Zone** | **`456.9 km²`** *(down from `5,215.3 km²` naive radius — **`91.2%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`27.8531°N, 80.4290°W`** |
+| **Mean Predicted Water Depth** | **`14 m`** |
+| **50% Core Search Zone** | **`110.7 km²`** |
+| **80% Search Zone** | **`243.5 km²`** |
+| **95% Search Zone** | **`442.7 km²`** *(down from `5,215.3 km²` naive radius — **`91.5%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `27.8100°N, 80.1600°W` (Tier 2, `Northern flank of 1715 Plate Fleet off Sebastian/Vero barrier reef`) |
 | **Downstream Surface Clue** | `27.8500°N, 80.4400°W` (+2.5 h — Wreckage and survivor landings documented along barrier beach near Sebastian Inlet (August 1715)) |
 
@@ -51,7 +51,7 @@ Shallow carbonate hardbottom and sand-veneered reef ridges (`10–22 m`). Ideal 
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 413.4\text{ m}^2$, $A_{\text{below}} = 142.3\text{ m}^2$, $R_w = 1.705$ |
 | **Bathymetry & Coastline Layer** | `noaa_crm_3s+noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m07` | Storm: `archival_reconstructed:July_1715_Plate_Fleet_Hurricane` |
-| **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `paired_wreck_inverse` (91-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 
@@ -64,7 +64,7 @@ Shallow carbonate hardbottom and sand-veneered reef ridges (`10–22 m`). Ideal 
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `prowl@0b17051` |
+| **Last Generated (UTC)** | `2026-12-20 05:49 UTC` |
+| **Repository Revision** | `prowl@3790145` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

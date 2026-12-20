@@ -1381,7 +1381,7 @@ def _build_paired_wrecks_meta() -> Dict[str, str]:
         }
     except Exception:
         return {
-            "paired_wrecks_summary": "78 verified found wrecks (55 cal / 10 bench / 13 blind)",
+            "paired_wrecks_summary": "91 verified found wrecks (68 cal / 10 bench / 13 blind)",
             "blind_holdout_containment": "13 / 13 (100%)",
             "blind_holdout_err_label": "1.83 km",
         }

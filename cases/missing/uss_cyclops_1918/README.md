@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`19.7714°N, 66.7242°W`** |
+| **Predicted Peak Resting Coordinate (MAP)** | **`19.7714°N, 66.6989°W`** |
 | **Mean Predicted Water Depth** | **`7,552 m`** |
-| **50% Core Search Zone** | **`2,724.4 km²`** |
-| **80% Search Zone** | **`6,428.6 km²`** |
-| **95% Search Zone** | **`11,918.3 km²`** *(down from `38,791.3 km²` naive radius — **`69.3%` reduction**)* |
+| **50% Core Search Zone** | **`2,699.6 km²`** |
+| **80% Search Zone** | **`6,378.9 km²`** |
+| **95% Search Zone** | **`11,827.3 km²`** *(down from `38,791.3 km²` naive radius — **`69.5%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `19.8000°N, 66.2000°W` (Tier 3, `Estimated NNW transit north of Puerto Rico Trench bound for Baltimore`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -45,7 +45,7 @@ Extreme abyssal / trench topography (`5,200–7,800 m`). Requires full-ocean-dep
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 1546.3\text{ m}^2$, $A_{\text{below}} = 1291.9\text{ m}^2$, $R_w = 1.094$ |
 | **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m03` | Storm: `none` |
-| **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `paired_wreck_inverse` (91-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 
@@ -58,7 +58,7 @@ Extreme abyssal / trench topography (`5,200–7,800 m`). Requires full-ocean-dep
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `prowl@0b17051` |
+| **Last Generated (UTC)** | `2026-12-20 05:49 UTC` |
+| **Repository Revision** | `prowl@3790145` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

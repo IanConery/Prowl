@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`33.6105°N, 75.7420°W`** |
+| **Predicted Peak Resting Coordinate (MAP)** | **`33.6105°N, 75.7684°W`** |
 | **Mean Predicted Water Depth** | **`2,974 m`** |
-| **50% Core Search Zone** | **`934.8 km²`** |
-| **80% Search Zone** | **`2,126.9 km²`** |
-| **95% Search Zone** | **`3,870.4 km²`** *(down from `8,447.9 km²` naive radius — **`54.2%` reduction**)* |
+| **50% Core Search Zone** | **`919.8 km²`** |
+| **80% Search Zone** | **`2,092.6 km²`** |
+| **95% Search Zone** | **`3,797.6 km²`** *(down from `8,447.9 km²` naive radius — **`55.0%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `33.3700°N, 76.1900°W` (Tier 1, `Gulf Stream axis ~111 nmi SSW of Diamond Shoals Lightship`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -44,7 +44,7 @@ Upper continental slope under the Gulf Stream axis (`600–1,000 m`). Recommend 
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 839.1\text{ m}^2$, $A_{\text{below}} = 894.7\text{ m}^2$, $R_w = 0.968$ |
 | **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m02` | Storm: `none` |
-| **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `paired_wreck_inverse` (91-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 
@@ -57,7 +57,7 @@ Upper continental slope under the Gulf Stream axis (`600–1,000 m`). Recommend 
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `prowl@0b17051` |
+| **Last Generated (UTC)** | `2026-12-20 05:49 UTC` |
+| **Repository Revision** | `prowl@3790145` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

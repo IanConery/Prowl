@@ -32,15 +32,19 @@ SOURCE_PRIORITY: Dict[str, int] = {
     "wikipedia": 0,
     "boem_rov": 1,
     "wikidata": 2,
-    "osm": 3,
-    "noaa_awois": 4,
-    "noaa_enc": 5,
+    "shom_heritage": 3,
+    "osm": 4,
+    "noaa_awois": 5,
+    "ukho": 6,
+    "noaa_enc": 7,
 }
 
 DEPTH_SOURCE_PRIORITY: Dict[str, int] = {
     "archival": 0,
     "boem_rov": 0,
     "noaa_awois": 1,
+    "ukho": 2,
+    "shom_heritage": 2,
     "noaa_enc": 2,
     "osm": 3,
     "etopo1": 4,
@@ -365,6 +369,7 @@ _ENC_CATWRK_MAP = {
     "non-dangerous wreck": "non_dangerous_wreck",
     "wreck showing any portion of h": "wreck_showing_hull",
     "wreck showing any portion of hull": "wreck_showing_hull",
+    "wreck showing any portion of hull or superstructure": "wreck_showing_hull",
     "wreck showing mast/masts": "wreck_showing_masts",
     "distributed remains of wreck": "distributed_remains",
     "hull_showing": "wreck_showing_hull",
@@ -509,8 +514,15 @@ def _parse_year_str(val: Any) -> Optional[int]:
         return None
     if isinstance(val, (int, float)) and not math.isnan(val):
         yr = int(val)
+        if 15000101 <= yr <= 20261231:
+            yr = yr // 10000
         return yr if 1500 <= yr <= 2026 else None
     s = str(val).strip()
+    m8 = re.match(r"^(1[5-9]\d{2}|20[0-2]\d)(?:0[0-9]|1[0-2])\d{2}$", s)
+    if m8:
+        yr = int(m8.group(1))
+        if 1500 <= yr <= 2026:
+            return yr
     m = re.search(r"\b(1[5-9]\d{2}|20[0-2]\d)\b", s)
     if m:
         yr = int(m.group(1))
@@ -860,6 +872,294 @@ def parse_boem_rov_records(raw_data: Any) -> Tuple[List[Dict[str, Any]], Dict[st
             "macro_archetype": rec.get("macro_archetype"),
         })
     return kept, {"raw_total": len(raw_list), "kept": len(kept)}
+
+
+_ISO2_FLAG_MAP: Dict[str, str] = {
+    "US": "United States",
+    "GB": "United Kingdom",
+    "UK": "United Kingdom",
+    "ES": "Spain",
+    "FR": "France",
+    "NL": "Netherlands",
+    "DE": "Germany",
+    "PA": "Panama",
+    "NO": "Norway",
+    "CA": "Canada",
+    "VE": "Venezuela",
+    "HN": "Honduras",
+    "TT": "Trinidad and Tobago",
+    "VC": "Saint Vincent and the Grenadines",
+    "GR": "Greece",
+    "DO": "Dominican Republic",
+    "BS": "Bahamas",
+    "LR": "Liberia",
+    "CU": "Cuba",
+    "CY": "Cyprus",
+    "CO": "Colombia",
+    "MX": "Mexico",
+    "JM": "Jamaica",
+    "HT": "Haiti",
+    "BB": "Barbados",
+    "AG": "Antigua and Barbuda",
+    "KN": "Saint Kitts and Nevis",
+    "LC": "Saint Lucia",
+    "GD": "Grenada",
+    "IT": "Italy",
+    "DK": "Denmark",
+    "SE": "Sweden",
+    "PT": "Portugal",
+    "BR": "Brazil",
+    "RU": "Russia",
+    "JP": "Japan",
+    "SG": "Singapore",
+    "MH": "Marshall Islands",
+}
+
+
+def _parse_ukho_flag(raw_flag: Any) -> Optional[str]:
+    if not raw_flag:
+        return None
+    s = str(raw_flag).strip().lstrip("?").strip()
+    if not s or s.lower() in ("n/a", "none", "unknown", "unidentified"):
+        return None
+    up = s.upper()
+    if up in _ISO2_FLAG_MAP:
+        return _ISO2_FLAG_MAP[up]
+    return canonicalize_nationality(s)
+
+
+def _parse_positive_float(val: Any, max_val: float = 10000.0) -> Optional[float]:
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s or s.lower() in ("n/a", "none", "null"):
+        return None
+    try:
+        v = float(s)
+    except ValueError:
+        return None
+    if 0.0 < v < max_val:
+        return round(v, 2)
+    return None
+
+
+def parse_ukho_emodnet_records(
+    raw_features: Sequence[Dict[str, Any]],
+    dedup_radius_m: float = 150.0,
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """Filter, parse, and deduplicate EMODnet / UKHO Worldwide Shipwrecks (`emodnet:wwshipwrecks`)."""
+    parsed: List[Dict[str, Any]] = []
+    stats = {
+        "raw_total": len(raw_features),
+        "dropped_disproved_or_lifted": 0,
+        "dropped_non_ship": 0,
+        "dropped_invalid_coord": 0,
+        "deduped_spatial": 0,
+        "kept": 0,
+    }
+
+    for idx, feat in enumerate(raw_features):
+        props = feat.get("properties") or {}
+        geom = feat.get("geometry") or {}
+        coords = geom.get("coordinates") or []
+        if len(coords) < 2 or coords[0] is None or coords[1] is None:
+            stats["dropped_invalid_coord"] += 1
+            continue
+        lon_f, lat_f = float(coords[0]), float(coords[1])
+        if not in_caribbean_box(lat_f, lon_f):
+            stats["dropped_invalid_coord"] += 1
+            continue
+
+        status_low = str(props.get("status") or "").strip().lower()
+        if any(bad in status_low for bad in ("dead", "lifted", "doubtful", "disproved", "no wreck")):
+            stats["dropped_disproved_or_lifted"] += 1
+            continue
+
+        vtype_raw = str(props.get("type") or "").strip()
+        vtype_low = vtype_raw.lower()
+        raw_name = str(props.get("name") or "").strip()
+        circ = str(props.get("circumstan") or "").strip()
+        if vtype_low in ("aircraft", "plane", "airplane", "helicopter"):
+            stats["dropped_non_ship"] += 1
+            continue
+        if raw_name and raw_name.lower() != "n/a" and (_OSM_NON_SHIP_RE.search(raw_name) or raw_name in NON_VESSEL_TITLES):
+            stats["dropped_non_ship"] += 1
+            continue
+        if (not raw_name or raw_name.lower() == "n/a") and _OSM_NON_SHIP_RE.search(circ):
+            stats["dropped_non_ship"] += 1
+            continue
+
+        # Prefer UKHO water_dept (charted seabed water depth at site); fallback to confirmed least depth
+        depth_m = _parse_positive_float(props.get("water_dept"), max_val=9500.0)
+        if depth_m is None:
+            dqual = str(props.get("depth_qual") or "").strip().lower()
+            if dqual in ("least depth known", "depth known"):
+                depth_m = _parse_positive_float(props.get("depth"), max_val=9500.0)
+
+        raw_cat = str(props.get("wreck_cate") or "").strip().lower()
+        catwrk = _ENC_CATWRK_MAP.get(raw_cat)
+        watlev = _parse_enc_watlev(props.get("water_leve"))
+        loss_year = _parse_year_str(props.get("date_sunk")) or _extract_awois_year(None, circ)
+        tonnage = _parse_positive_float(props.get("tonnage"), max_val=500000.0)
+        nationality = _parse_ukho_flag(props.get("flag"))
+        cause = _extract_awois_cause(circ) if circ.lower() != "n/a" else None
+        vtype_hint = (
+            vtype_low.replace(" ", "_")
+            if vtype_low and vtype_low not in ("n/a", "none", "unknown")
+            else _extract_awois_vessel_type(circ)
+        )
+
+        clean_name: Optional[str] = None
+        norm = ""
+        if raw_name and raw_name.lower() not in ("n/a", "none", "unknown", "unidentified") and not raw_name.isdigit():
+            norm = normalize_vessel_name(raw_name)
+            if is_specific_vessel_name(norm, allow_single_word=True):
+                clean_name = raw_name.title() if raw_name.isupper() else raw_name
+
+        wid = props.get("wreck_id") or idx
+        parsed.append({
+            "_has_name": 0 if clean_name is not None else 1,
+            "_has_depth": 0 if depth_m is not None else 1,
+            "source": "ukho",
+            "source_id": f"ukho:{wid}",
+            "vessel_name": clean_name,
+            "norm_name": norm if clean_name else "",
+            "wreck_lat": round(lat_f, 6),
+            "wreck_lon": round(lon_f, 6),
+            "loss_year": loss_year,
+            "reported_depth_m": depth_m,
+            "reported_depth_source": "ukho" if depth_m is not None else None,
+            "noaa_wreck_category": catwrk,
+            "noaa_water_level": watlev,
+            "noaa_position_quality": None,
+            "vessel_type_hint": vtype_hint,
+            "cause_of_loss": cause,
+            "tonnage": tonnage,
+            "enwiki_title": None,
+            "wikidata_qid": None,
+            "nationality": nationality,
+            "casualty_fate": None,
+            "macro_archetype": None,
+        })
+
+    parsed.sort(key=lambda r: (r["_has_name"], r["_has_depth"]))
+    kept: List[Dict[str, Any]] = []
+    if parsed:
+        lats = np.array([r["wreck_lat"] for r in parsed], dtype=np.float64)
+        lons = np.array([r["wreck_lon"] for r in parsed], dtype=np.float64)
+        ecef = _latlon_to_unit_ecef(lats, lons)
+        tree = cKDTree(ecef)
+        chord = _km_to_unit_chord(dedup_radius_m / 1000.0)
+        consumed = np.zeros(len(parsed), dtype=bool)
+        for i, rec in enumerate(parsed):
+            if consumed[i]:
+                continue
+            nbrs = tree.query_ball_point(ecef[i], r=chord)
+            for j in nbrs:
+                if j == i or consumed[j]:
+                    continue
+                other = parsed[j]
+                if rec["norm_name"] and other["norm_name"] and rec["norm_name"] != other["norm_name"]:
+                    continue
+                if rec["reported_depth_m"] is None and other["reported_depth_m"] is not None:
+                    rec["reported_depth_m"] = other["reported_depth_m"]
+                    rec["reported_depth_source"] = "ukho"
+                if rec["noaa_wreck_category"] is None and other["noaa_wreck_category"] is not None:
+                    rec["noaa_wreck_category"] = other["noaa_wreck_category"]
+                consumed[j] = True
+            consumed[i] = True
+            rec.pop("_has_name", None)
+            rec.pop("_has_depth", None)
+            kept.append(rec)
+
+    stats["deduped_spatial"] = len(parsed) - len(kept)
+    stats["kept"] = len(kept)
+    return kept, stats
+
+
+def parse_shom_heritage_records(
+    raw_features: Sequence[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """Filter and parse EMODnet / SHOM Cultural Heritage Shipwrecks (`emodnet:heritageshipwrecks`)."""
+    kept: List[Dict[str, Any]] = []
+    stats = {
+        "raw_total": len(raw_features),
+        "dropped_non_ship": 0,
+        "dropped_invalid_coord": 0,
+        "kept": 0,
+    }
+    for idx, feat in enumerate(raw_features):
+        props = feat.get("properties") or {}
+        geom = feat.get("geometry") or {}
+        coords = geom.get("coordinates") or []
+        if len(coords) < 2 or coords[0] is None or coords[1] is None:
+            stats["dropped_invalid_coord"] += 1
+            continue
+        lon_f, lat_f = float(coords[0]), float(coords[1])
+        if not in_caribbean_box(lat_f, lon_f):
+            stats["dropped_invalid_coord"] += 1
+            continue
+
+        obj_type = str(props.get("obj_type") or "").strip()
+        raw_name = str(props.get("name") or "").strip()
+        ctx_txt = str(props.get("sink_context") or "").strip()
+        if "aircraft" in obj_type.lower() or "helicopter" in obj_type.lower():
+            stats["dropped_non_ship"] += 1
+            continue
+        if raw_name and (_OSM_NON_SHIP_RE.search(raw_name) or "sikorsky" in raw_name.lower()):
+            stats["dropped_non_ship"] += 1
+            continue
+        if _OSM_NON_SHIP_RE.search(ctx_txt):
+            stats["dropped_non_ship"] += 1
+            continue
+
+        depth_m = _parse_positive_float(props.get("max_depth"), max_val=9500.0)
+        if depth_m is None:
+            depth_m = _parse_positive_float(props.get("least_depth"), max_val=9500.0)
+
+        loss_year = _parse_year_str(props.get("sink_yr")) or _parse_year_str(props.get("dating")) or _extract_awois_year(None, ctx_txt)
+        tonnage = _parse_positive_float(props.get("est_tonnag"), max_val=500000.0)
+        nationality = canonicalize_nationality(props.get("country")) if props.get("country") not in (None, "n/a", "") else None
+        cause = _extract_awois_cause(ctx_txt) if ctx_txt.lower() != "n/a" else None
+        vtype_hint = (
+            obj_type.lower().replace(" ", "_")
+            if obj_type and obj_type.lower() not in ("n/a", "none")
+            else _extract_awois_vessel_type(ctx_txt)
+        )
+
+        clean_name: Optional[str] = None
+        norm = ""
+        if raw_name and raw_name.lower() not in ("n/a", "none", "unknown", "inconnu") and not raw_name.isdigit():
+            norm = normalize_vessel_name(raw_name)
+            if is_specific_vessel_name(norm, allow_single_word=True):
+                clean_name = raw_name.title() if raw_name.isupper() else raw_name
+
+        sid = str(props.get("source_id") or idx).strip()
+        kept.append({
+            "source": "shom_heritage",
+            "source_id": f"shom:{sid}",
+            "vessel_name": clean_name,
+            "norm_name": norm if clean_name else "",
+            "wreck_lat": round(lat_f, 6),
+            "wreck_lon": round(lon_f, 6),
+            "loss_year": loss_year,
+            "reported_depth_m": depth_m,
+            "reported_depth_source": "shom_heritage" if depth_m is not None else None,
+            "noaa_wreck_category": None,
+            "noaa_water_level": None,
+            "noaa_position_quality": None,
+            "vessel_type_hint": vtype_hint,
+            "cause_of_loss": cause,
+            "tonnage": tonnage,
+            "enwiki_title": None,
+            "wikidata_qid": None,
+            "nationality": nationality,
+            "casualty_fate": None,
+            "macro_archetype": None,
+        })
+        stats["kept"] += 1
+
+    return kept, stats
 
 
 def parse_wikidata_records(raw_bindings: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:

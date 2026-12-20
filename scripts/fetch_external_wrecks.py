@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Fetch public Caribbean / Western Atlantic shipwreck records from 4 authoritative external sources:
+"""Fetch public Caribbean / Western Atlantic shipwreck records from 6 authoritative external sources:
 
   1. NOAA AWOIS (Automated Wreck and Obstruction Information System) via ArcGIS REST
   2. NOAA ENC Direct (Live S-57 Electronic Navigational Chart Wreck_point layers)
   3. Wikidata SPARQL (Structured Caribbean/W-Atlantic shipwrecks + exact Wikipedia P625 backfill)
   4. OpenStreetMap Overpass (Basin-wide Caribbean/W-Atlantic seamark:type=wreck & historic=wreck)
+  5. EMODnet / UK Hydrographic Office (UKHO Worldwide Shipwrecks WFS, Open Government Licence)
+  6. EMODnet / SHOM Cultural Heritage Shipwrecks WFS (French & Caribbean overseas heritage wrecks)
 
 Saves raw JSON snapshots under data/raw/external/ for reproducible offline merging.
 """
@@ -93,6 +95,8 @@ OSM_WRECK_QUERY = (
     "out center tags;"
 )
 
+EMODNET_WFS_URL = "https://ows.emodnet-humanactivities.eu/wfs"
+
 
 def _http_json(
     url: str,
@@ -101,7 +105,7 @@ def _http_json(
     timeout: float = 45.0,
     retries: int = 3,
 ) -> Dict[str, Any]:
-    req_headers = {"User-Agent": "StochasticMarineDrift/0.1 (research)"}
+    req_headers = {"User-Agent": "PROWL/1.0 (Academic Maritime Research)"}
     if headers:
         req_headers.update(headers)
     for attempt in range(retries):
@@ -284,15 +288,53 @@ def fetch_osm_wrecks(out_path: Path) -> int:
     return len(elements)
 
 
+def fetch_emodnet_wfs_layer(
+    type_name: str,
+    out_path: Path,
+    label: str,
+    bbox: tuple[float, float, float, float] = CARIBBEAN_BBOX,
+) -> int:
+    """Download GeoJSON features for an EMODnet Human Activities WFS layer inside `bbox`."""
+    xmin, ymin, xmax, ymax = bbox
+    params = {
+        "service": "WFS",
+        "version": "1.0.0",
+        "request": "GetFeature",
+        "typeName": type_name,
+        "bbox": f"{xmin},{ymin},{xmax},{ymax}",
+        "outputFormat": "application/json",
+    }
+    url = f"{EMODNET_WFS_URL}?{urllib.parse.urlencode(params)}"
+    print(f"Fetching {label} ({type_name}) via EMODnet WFS ...")
+    data = _http_json(url, timeout=60.0, retries=3)
+    features = data.get("features", [])
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(features, ensure_ascii=False), encoding="utf-8")
+    print(f"  Saved {len(features):,} {label} WFS features -> {out_path}")
+    return len(features)
+
+
+def fetch_emodnet_ukho(out_path: Path) -> int:
+    """Download UK Hydrographic Office (UKHO) Worldwide Shipwrecks via EMODnet WFS (OGL)."""
+    return fetch_emodnet_wfs_layer("emodnet:wwshipwrecks", out_path, "EMODnet / UKHO Worldwide Shipwrecks")
+
+
+def fetch_emodnet_shom(out_path: Path) -> int:
+    """Download SHOM / European Cultural Heritage Shipwrecks via EMODnet WFS."""
+    return fetch_emodnet_wfs_layer("emodnet:heritageshipwrecks", out_path, "EMODnet / SHOM Heritage Shipwrecks")
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Fetch external NOAA AWOIS, NOAA ENC, Wikidata, and OSM wrecks.")
+    parser = argparse.ArgumentParser(
+        description="Fetch external NOAA AWOIS, NOAA ENC, Wikidata, OSM, and EMODnet (UKHO/SHOM) wrecks."
+    )
     parser.add_argument("--out-dir", default="data/raw/external")
     parser.add_argument("--wiki-input", default="data/processed/cleaned_shipwrecks.jsonl")
     parser.add_argument(
         "--sources",
         nargs="+",
-        choices=["awois", "enc", "wikidata", "wikidata_backfill", "osm"],
-        default=["awois", "enc", "wikidata", "wikidata_backfill", "osm"],
+        choices=["awois", "enc", "wikidata", "wikidata_backfill", "osm", "emodnet_ukho", "emodnet_shom"],
+        default=["awois", "enc", "wikidata", "wikidata_backfill", "osm", "emodnet_ukho", "emodnet_shom"],
     )
     args = parser.parse_args()
 
@@ -308,6 +350,10 @@ def main() -> int:
         fetch_wikidata_wiki_backfill(Path(args.wiki_input), out_dir / "wikidata_wiki_backfill.json")
     if "osm" in selected:
         fetch_osm_wrecks(out_dir / "osm_wrecks_caribbean.json")
+    if "emodnet_ukho" in selected:
+        fetch_emodnet_ukho(out_dir / "emodnet_ukho_caribbean.json")
+    if "emodnet_shom" in selected:
+        fetch_emodnet_shom(out_dir / "emodnet_shom_caribbean.json")
     return 0
 
 

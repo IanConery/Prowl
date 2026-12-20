@@ -12,11 +12,11 @@ Royal Navy 26-gun sailing training frigate (ex-HMS Juno, 923 tons burthen) that 
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`32.5967°N, 63.9611°W`** |
-| **Mean Predicted Water Depth** | **`3,871 m`** |
-| **50% Core Search Zone** | **`2,713.3 km²`** |
-| **80% Search Zone** | **`6,485.8 km²`** |
-| **95% Search Zone** | **`12,346.5 km²`** *(down from `32,595.5 km²` naive radius — **`62.1%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`32.5932°N, 63.9824°W`** |
+| **Mean Predicted Water Depth** | **`3,842 m`** |
+| **50% Core Search Zone** | **`2,751.6 km²`** |
+| **80% Search Zone** | **`6,631.3 km²`** |
+| **95% Search Zone** | **`12,714.8 km²`** *(down from `32,595.5 km²` naive radius — **`61.0%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `32.5500°N, 64.4000°W` (Tier 3, `NE departure track off St. George's, Bermuda (Jan 31 - Feb 2, 1880)`) |
 | **Downstream Surface Clue** | None documented (forward + paired-wreck inverse check) |
 
@@ -45,7 +45,7 @@ Deep Bermuda Rise (`3,500–4,200 m`). Because wooden hull planks degrade over 1
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 464.0\text{ m}^2$, $A_{\text{below}} = 171.6\text{ m}^2$, $R_w = 1.644$ |
 | **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m02` | Storm: `none` |
-| **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `paired_wreck_inverse` (91-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 
@@ -58,7 +58,7 @@ Deep Bermuda Rise (`3,500–4,200 m`). Because wooden hull planks degrade over 1
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `prowl@0b17051` |
+| **Last Generated (UTC)** | `2026-12-20 05:49 UTC` |
+| **Repository Revision** | `prowl@3790145` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

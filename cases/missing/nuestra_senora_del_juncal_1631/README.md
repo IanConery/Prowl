@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`20.6861°N, 91.9220°W`** |
-| **Mean Predicted Water Depth** | **`95 m`** |
-| **50% Core Search Zone** | **`618.0 km²`** |
-| **80% Search Zone** | **`1,473.0 km²`** |
-| **95% Search Zone** | **`2,812.0 km²`** *(down from `11,034.0 km²` naive radius — **`74.5%` reduction**)* |
+| **Predicted Peak Resting Coordinate (MAP)** | **`20.6961°N, 91.9210°W`** |
+| **Mean Predicted Water Depth** | **`97 m`** |
+| **50% Core Search Zone** | **`640.6 km²`** |
+| **80% Search Zone** | **`1,514.1 km²`** |
+| **95% Search Zone** | **`2,901.9 km²`** *(down from `11,034.0 km²` naive radius — **`73.7%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `20.6600°N, 91.9700°W` (Tier 2, `Outer Campeche Bank roughly 8 Spanish leagues north of Cayo Arcas`) |
 | **Downstream Surface Clue** | `20.2100°N, 91.9700°W` (+16 h — Launch carrying 39 survivors driven south-southwest onto Cayo Arcas / Campeche coast after sinking) |
 
@@ -44,7 +44,7 @@ Outer Campeche Bank carbonate-mud and patch-reef shelf (`35–70 m`). Ideal for 
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 375.6\text{ m}^2$, $A_{\text{below}} = 136.7\text{ m}^2$, $R_w = 1.658$ |
 | **Bathymetry & Coastline Layer** | `noaa_dem_15s+noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m10` | Storm: `archival_reconstructed:October_1631_Campeche_Norte_Cyclone` |
-| **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `paired_wreck_inverse` (91-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 
@@ -58,7 +58,7 @@ Outer Campeche Bank carbonate-mud and patch-reef shelf (`35–70 m`). Ideal for 
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `prowl@0b17051` |
+| **Last Generated (UTC)** | `2026-12-20 05:49 UTC` |
+| **Repository Revision** | `prowl@3790145` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |

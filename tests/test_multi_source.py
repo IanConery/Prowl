@@ -21,6 +21,8 @@ from src.modules.multi_source import (
     parse_noaa_awois_records,
     parse_noaa_enc_records,
     parse_osm_records,
+    parse_shom_heritage_records,
+    parse_ukho_emodnet_records,
     parse_wikidata_backfill,
     parse_wikidata_records,
 )
@@ -277,11 +279,77 @@ from src.modules.data_loaders import resolve_data_path
     reason="Unified multi-source CSV not built locally",
 )
 def test_built_multi_source_catalog_integrity():
-    """Verify generated 5-source catalog has expected scale, zero critical nulls, and clean boundaries."""
+    """Verify generated multi-source catalog has expected scale, zero critical nulls, and clean boundaries."""
     df = pd.read_csv(resolve_data_path("data/processed/multi_source_shipwrecks.csv"))
-    assert len(df) > 5000
+    assert len(df) > 6500
     assert df[["wreck_lat", "wreck_lon", "effective_depth_m", "ibtracs_storms_150km", "region_subbasin"]].isna().sum().sum() == 0
     assert (df["wreck_lat"].between(9.0, 35.0)).all()
     assert (df["wreck_lon"].between(-98.0, -55.0)).all()
-    assert df["is_multi_source_corroborated"].sum() > 500
-    assert df["reported_depth_m"].notna().sum() > 900
+    assert {"noaa_enc", "noaa_awois", "ukho", "shom_heritage", "wikipedia", "osm", "wikidata", "boem_rov"}.issubset(
+        set(df["primary_source"])
+    )
+    assert df["is_multi_source_corroborated"].sum() > 1100
+    assert df["reported_depth_m"].notna().sum() > 2200
+
+
+def test_parse_ukho_and_shom_emodnet_records():
+    """Verify UKHO drops disproved/aircraft rows, parses YYYYMMDD dates & ISO-2 flags, and SHOM parses heritage wrecks."""
+    ukho_raw = [
+        {
+            "geometry": {"type": "Point", "coordinates": [-62.855, 17.900]},
+            "properties": {
+                "wreck_id": "9001",
+                "status": "n/a",
+                "wreck_cate": "Wreck showing any portion of hull or superstructure",
+                "water_dept": "14.5",
+                "depth": "10.0",
+                "depth_qual": "least depth known",
+                "water_leve": "always under water/submerged",
+                "name": "NON STOP",
+                "type": "sailing vessel",
+                "flag": "GB",
+                "date_sunk": "19890917",
+                "circumstan": "SANK DURING HURRICANE HUGO.",
+            },
+        },
+        {
+            "geometry": {"type": "Point", "coordinates": [-61.800, 17.003]},
+            "properties": {"wreck_id": "9002", "status": "dead", "wreck_cate": "Dangerous wreck", "water_dept": "20"},
+        },
+        {
+            "geometry": {"type": "Point", "coordinates": [-61.500, 16.500]},
+            "properties": {"wreck_id": "9003", "status": "n/a", "type": "aircraft", "water_dept": "30"},
+        },
+    ]
+    u_recs, u_stats = parse_ukho_emodnet_records(ukho_raw)
+    assert u_stats["dropped_disproved_or_lifted"] == 1
+    assert u_stats["dropped_non_ship"] == 1
+    assert len(u_recs) == 1
+    assert u_recs[0]["vessel_name"] == "Non Stop"
+    assert u_recs[0]["loss_year"] == 1989
+    assert u_recs[0]["reported_depth_m"] == 14.5
+    assert u_recs[0]["noaa_wreck_category"] == "wreck_showing_hull"
+    assert u_recs[0]["nationality"] == "United Kingdom"
+    assert u_recs[0]["cause_of_loss"] == "hurricane"
+
+    shom_raw = [
+        {
+            "geometry": {"type": "Point", "coordinates": [-61.1842, 14.7415]},
+            "properties": {
+                "source_id": "FR-001",
+                "country": "France",
+                "name": "RORAIMA",
+                "least_depth": 45.0,
+                "max_depth": 60.0,
+                "sink_yr": "1902",
+                "obj_type": "Steamboat",
+                "sink_context": "Sank at Saint-Pierre off Martinique.",
+            },
+        }
+    ]
+    s_recs, s_stats = parse_shom_heritage_records(shom_raw)
+    assert s_stats["kept"] == 1
+    assert s_recs[0]["vessel_name"] == "Roraima"
+    assert s_recs[0]["reported_depth_m"] == 60.0
+    assert s_recs[0]["loss_year"] == 1902
+    assert s_recs[0]["nationality"] == "France"

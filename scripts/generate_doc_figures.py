@@ -436,7 +436,7 @@ def generate_historical_vs_model_search(
             "ax": axes[0, 0],
             "title": "(a) SS Central America (1857) — 2,200 m Depth, Blake Plateau",
             "lon_bounds": (-77.52, -76.66),
-            "lat_bounds": (31.18, 31.92),
+            "lat_bounds": (31.08, 31.92),
             "hist_box": (-77.38, 31.22, -76.78, 31.88),
             "hist_label": "1986 Expedition Sonar Grid (~3,626 km²)",
             "callout_fn": lambda b, k: (
@@ -450,7 +450,7 @@ def generate_historical_vs_model_search(
             "ax": axes[0, 1],
             "title": "(b) Nuestra Señora de Atocha (1622) — 17 m Depth, Marquesas Keys",
             "lon_bounds": (-82.52, -82.00),
-            "lat_bounds": (24.36, 24.70),
+            "lat_bounds": (24.31, 24.70),
             "hist_box": (-82.42, 24.46, -82.08, 24.62),
             "hist_label": "1970–1985 Marquesas Survey Corridor (~610 km²)",
             "callout_fn": lambda b, k: (
@@ -463,7 +463,7 @@ def generate_historical_vs_model_search(
             "ax": axes[1, 0],
             "title": "(c) El Cazador (1784) — 91 m Depth, Northern Gulf of Mexico",
             "lon_bounds": (-90.26, -89.05),
-            "lat_bounds": (28.05, 29.16),
+            "lat_bounds": (27.92, 29.16),
             "hist_circle_km": 30.0 * 1.852,
             "hist_label": "1784 Dead-Reckoning Search Zone (9,690 km², unfound)",
             "callout_fn": lambda b, k: (
@@ -623,7 +623,8 @@ def generate_historical_vs_model_search(
         ax.set_title(spec["title"])
         ax.set_xlabel("Longitude (°W)")
         ax.set_ylabel("Latitude (°N)")
-        ax.legend(loc="lower right", framealpha=0.93, fontsize=7.8)
+        leg_h = ax.legend(loc="lower right", framealpha=0.95, fontsize=7.8)
+        leg_h.set_zorder(20)
 
     fig.suptitle(
         "Predicted Resting Places and Search Zones Compared Against Historical Discovery Expeditions",

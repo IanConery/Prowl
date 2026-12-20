@@ -12,11 +12,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Predicted Peak Resting Coordinate (MAP)** | **`24.5211°N, 82.9451°W`** |
+| **Predicted Peak Resting Coordinate (MAP)** | **`24.5406°N, 82.9451°W`** |
 | **Mean Predicted Water Depth** | **`182 m`** |
-| **50% Core Search Zone** | **`981.6 km²`** |
-| **80% Search Zone** | **`2,519.2 km²`** |
-| **95% Search Zone** | **`4,891.3 km²`** *(down from `21,820.1 km²` naive radius — **`77.6%` reduction**)* |
+| **50% Core Search Zone** | **`977.1 km²`** |
+| **80% Search Zone** | **`2,499.0 km²`** |
+| **95% Search Zone** | **`4,808.2 km²`** *(down from `21,820.1 km²` naive radius — **`78.0%` reduction**)* |
 | **Archival Starting Anchor (LKP)** | `24.5500°N, 83.1500°W` (Tier 2, `Western Florida Straits SW of Dry Tortugas (missed Feb 4 12:00 EST radio check-in)`) |
 | **Downstream Surface Clue** | `24.3500°N, 81.9500°W` (+36 h — USCG floating debris cluster (lifejackets, foghorn, nameplate board, shirt) recovered 12-15 nmi SW of Key West (Feb 20, 1963; effective ~36 h open-Strait drift window accounting for Tortugas countercurrent retention / delayed release per USCG 1964 MBI analysis)) |
 
@@ -58,7 +58,7 @@ Outer carbonate terrace sloping into the western Florida Straits (`140–400 m`)
 | **Windage Area & Ratio ($R_w$)** | $A_{\text{above}} = 1664.1\text{ m}^2$, $A_{\text{below}} = 1351.7\text{ m}^2$, $R_w = 1.110$ |
 | **Bathymetry & Coastline Layer** | `noaa_etopo2022_30s` + Natural Earth 10m islands + S-57 coral reef crests |
 | **Ocean Current & Storm Forcing** | `noaa_aoml_gdp_m02` | Storm: `none` |
-| **Closed-Loop Verification** | `paired_wreck_inverse` (78-wreck calibrated `InverseBacktrackModel`) |
+| **Closed-Loop Verification** | `paired_wreck_inverse` (91-wreck calibrated `InverseBacktrackModel`) |
 
 ### Primary Sources
 
@@ -71,7 +71,7 @@ Outer carbonate terrace sloping into the western Florida Straits (`140–400 m`)
 
 | Stamp | Value |
 | :--- | :--- |
-| **Last Generated (UTC)** | `2026-12-19 08:51 UTC` |
-| **Repository Revision** | `prowl@0b17051` |
+| **Last Generated (UTC)** | `2026-12-20 05:49 UTC` |
+| **Repository Revision** | `prowl@3790145` |
 | **Active Models** | `ForwardDriftSimulator` (RK2) + `DynamicFounderingModel` + `InverseBacktrackModel` + `ReverseLagrangianBacktracker` |
 | **Ensemble Configuration** | `300` Monte Carlo particles (`dt = 300 s`, `seed = 42`) |
